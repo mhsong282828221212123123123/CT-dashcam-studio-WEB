@@ -142,6 +142,9 @@ jobs:
       - name: Preserve public introduction pages and sitemap
         run: cp -r site_out/classic/{intro,robots.txt,sitemap.xml} site_out/
 
+      - name: Publish the Search Console verification file at the site root
+        run: cp production-source/public/googlee14391913f3c862a.html site_out/
+
       - name: Add the PR 1 preview
         uses: actions/download-artifact@v4
         with:
