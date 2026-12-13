@@ -1,4 +1,6 @@
 // Ported & precisely matched to core/renderer.py (OverlayRenderer) using Canvas 2D
+import { boosterProgress } from './formula-boost';
+import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
 import { drawQRCode } from './qr-code';
 import { correctRearFrame } from './rear-correction';
@@ -8,6 +10,8 @@ import {
   ROADSTER_PORTRAIT_WIDTH,
   ROADSTER_UNIT_WIDTH,
 } from './roadster-cockpit';
+import { drawSignatureTelemetry, SIGNATURE_WEIGHTS } from './signature-telemetry';
+import { CLASSIC_COLORS, drawSteeringPath } from './steering-path';
 import { drawStudioTelemetry } from './studio-telemetry';
 import {
   type CardPalette,
@@ -19,7 +23,7 @@ import {
 } from './telemetry-style';
 
 import type { CameraKey } from './constants';
-import type { TelemetryData } from './sei-decoder';
+import type { TelemetryData, RealTeslaSEIDecoder } from './sei-decoder';
 
 const REAR_BOTTOM_CROP = 0.15;
 
@@ -32,6 +36,7 @@ export interface RenderOptions {
   fsd: boolean;
   turn_signal: boolean;
   steering: boolean;
+  steering_path: boolean;
   pedal: boolean;
   timestamp: boolean;
   qr: boolean;
@@ -45,6 +50,7 @@ export interface RenderOptions {
   newDriveModeLabels?: boolean;
   cardPalette?: CardPalette;
   telemetryOrder?: string[];
+  signatureOrder?: string[];
   draggingCol?: string | null;
 }
 
@@ -75,6 +81,7 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   fsd: true,
   turn_signal: true,
   steering: true,
+  steering_path: true,
   pedal: true,
   timestamp: true,
   qr: true,
@@ -359,7 +366,8 @@ export class OverlayRenderer {
       options.pedal;
     const bottomH = hasBottomHud ? Math.round(180 * scale) : 0;
     const frontH = outH - bottomH;
-    const mapW = options.map ? Math.round((roadster ? 330 : 410) * scale) : 0;
+    const formula = options.telemetryStyle === 'formula';
+    const mapW = options.map ? Math.round((formula ? 357 : roadster ? 330 : 410) * scale) : 0;
     const offsetX = mapW + (roadster ? Math.round(ROADSTER_UNIT_WIDTH * scale) : 0);
     const availW = outW - offsetX;
 
@@ -373,18 +381,28 @@ export class OverlayRenderer {
     const telemetryScale = roadster ? 0.85 * scale : scale;
 
     const modern = options.telemetryStyle === 'strip' || options.telemetryStyle === 'cards';
-    const defaults = modern
-      ? ['speed', ...DEFAULT_TELEMETRY_ORDER.filter((key) => key !== 'speed')]
-      : DEFAULT_TELEMETRY_ORDER;
-    const rawOrder = options.telemetryOrder ?? defaults;
-    const order = rawOrder.filter((k) => k in COL_WIDTH_BASE);
+    const signature = options.telemetryStyle === 'signature';
+    const defaults: string[] = formula
+      ? []
+      : signature
+        ? Object.keys(SIGNATURE_WEIGHTS)
+        : modern
+          ? ['speed', ...DEFAULT_TELEMETRY_ORDER.filter((key) => key !== 'speed')]
+          : DEFAULT_TELEMETRY_ORDER;
+    const rawOrder = (signature ? options.signatureOrder : options.telemetryOrder) ?? defaults;
+    const order = [...new Set(rawOrder.filter((k) => defaults.includes(k)))];
     for (const k of defaults) {
       if (!order.includes(k)) order.push(k);
     }
 
     const activeCols = order
-      .filter((k) => options[k as keyof RenderOptions])
+      .filter((k) =>
+        signature && k === 'speed'
+          ? options.speed || options.turn_signal
+          : options[k as keyof RenderOptions],
+      )
       .map((k) => {
+        if (signature) return [k, SIGNATURE_WEIGHTS[k]] as [string, number];
         const wideMode =
           roadster || options.telemetryStyle === 'studio' || options.newDriveModeLabels;
         const width = wideMode && k === 'fsd' ? 232 : COL_WIDTH_BASE[k];
@@ -397,8 +415,8 @@ export class OverlayRenderer {
     const colBoxMap: Record<string, [number, number]> = {};
     const fsdDividers: number[] = [];
 
-    if (roadster && numActive > 0) {
-      const availableWidth = colsAvailW - Math.round(14 * scale);
+    if ((roadster || signature) && numActive > 0) {
+      const availableWidth = signature ? colsAvailW : colsAvailW - Math.round(14 * scale);
       let baseWidth = 0;
       let boundary = 0;
       for (const [key, width] of activeCols) {
@@ -503,6 +521,7 @@ export class OverlayRenderer {
     frameIdx: number,
     fps: number,
     options: RenderOptions,
+    decoder?: RealTeslaSEIDecoder | null,
   ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -651,6 +670,27 @@ export class OverlayRenderer {
       );
     }
 
+    if (
+      options.steering_path &&
+      frames.front &&
+      (options.layout !== 'single' || options.single_cam === 'front')
+    ) {
+      const quad = options.layout === 'quad';
+      const width =
+        options.layout === 'front-focus'
+          ? outW - Math.round(480 * scale)
+          : quad
+            ? Math.floor(outW / 2)
+            : outW;
+      drawSteeringPath(
+        ctx,
+        width,
+        quad ? Math.floor(frontH / 2) : frontH,
+        telemetry,
+        options.telemetryStyle,
+      );
+    }
+
     // B-Pillar PIP
     if (options.pillar_pip) {
       const is2x2 = options.layout === 'quad';
@@ -743,6 +783,19 @@ export class OverlayRenderer {
         : undefined;
 
     // 2. Bottom HUD Bar
+    if (hasBottomHud && options.telemetryStyle === 'formula' && formulaReady()) {
+      drawFormulaTelemetry(
+        ctx,
+        telemetry,
+        baseDateStr,
+        currentTimeSec,
+        options,
+        scale,
+        Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
+        options.speed ? boosterProgress(decoder, currentTimeSec, fps, telemetry.speed_kmh) : 0,
+      );
+      return;
+    }
     if (hasBottomHud) {
       const hudY = frontH;
       const hudW = outW;
@@ -815,7 +868,19 @@ export class OverlayRenderer {
         ctx.restore();
       }
 
-      if (modern) {
+      if (style === 'signature') {
+        drawSignatureTelemetry(
+          ctx,
+          boxes,
+          telemetry,
+          baseDateStr,
+          currentTimeSec,
+          options,
+          scale,
+          Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
+          (x, y, angle, size) => this.drawRotatedSteering(ctx, x, y, angle, scale, size / scale),
+        );
+      } else if (modern) {
         drawModernTelemetry(
           ctx,
           boxes,
@@ -1168,7 +1233,7 @@ export class OverlayRenderer {
               label: 'MANUAL',
               key: 'MANUAL',
               activeTxt: '#fcf8f8',
-              activeDot: '#e1d7d7',
+              activeDot: CLASSIC_COLORS.MANUAL,
               activeBg: '#30363e',
               activeBd: '#919ba5',
             },
@@ -1176,7 +1241,7 @@ export class OverlayRenderer {
               label: 'TACC',
               key: 'TACC',
               activeTxt: '#5acdef',
-              activeDot: '#28b9ff',
+              activeDot: CLASSIC_COLORS.TACC,
               activeBg: '#14304a',
               activeBd: '#2dafef',
             },
@@ -1184,7 +1249,7 @@ export class OverlayRenderer {
               label: 'AUTOPILOT',
               key: 'AUTOPILOT',
               activeTxt: '#64ffa5',
-              activeDot: '#2df56e',
+              activeDot: CLASSIC_COLORS.AUTOPILOT,
               activeBg: '#164222',
               activeBd: '#32eb73',
             },
@@ -1192,7 +1257,7 @@ export class OverlayRenderer {
               label: 'FSD',
               key: 'FSD',
               activeTxt: '#50eeff',
-              activeDot: '#00dcff',
+              activeDot: CLASSIC_COLORS.FSD,
               activeBg: '#0e384e',
               activeBd: '#00d2ff',
             },
