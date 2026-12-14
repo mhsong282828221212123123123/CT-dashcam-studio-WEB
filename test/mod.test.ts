@@ -2,12 +2,11 @@ import { readFileSync } from 'node:fs';
 
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
-import { z } from 'zod';
 
 import { inspectMod } from '../src/core/mod/inspect';
 import { loadMod, packMod, unpackMod } from '../src/core/mod/package';
 import { drawMod, interpolate } from '../src/core/mod/render';
-import { modSchema, validateSpec } from '../src/core/mod/schema';
+import { validateSpec } from '../src/core/mod/schema';
 import { DEFAULT_RENDER_OPTIONS, OverlayRenderer } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY } from '../src/core/sei-decoder';
 
@@ -20,19 +19,17 @@ const template = {
   },
 };
 
-it('ships the same schema and examples as the runtime', () => {
+it('ships the current guide, tools and packaged examples', () => {
   const kit = unzipSync(readFileSync(root + 'Creator-Kit.zip'));
   for (const name of ['CT-MOD-AI-GUIDE.md', 'Retro.ctmod']) {
     expect(Buffer.from(kit[name]).equals(readFileSync(root + name))).toBe(true);
   }
   expect(Buffer.from(kit['check.py']).equals(readFileSync('scripts/mod-sdk/check.py'))).toBe(true);
   expect(inspectMod(unpackMod(kit['Retro.ctmod']).spec)).toEqual({ hidden: [], limited: [] });
-  expect(JSON.parse(new TextDecoder().decode(kit['ctmod.schema.json']))).toEqual(
-    z.toJSONSchema(modSchema, { io: 'input', reused: 'ref' }),
-  );
-  expect(unpackMod(kit['minimal.ctmod.json']).spec.layout.elements).toHaveLength(4);
+  expect(Object.keys(kit).some((name) => name.endsWith('.json'))).toBe(false);
+  expect(new TextDecoder().decode(kit['CT-MOD-AI-GUIDE.md'])).not.toMatch(/json/i);
+  expect(Buffer.from(kit['pack.py']).equals(readFileSync('scripts/mod-sdk/pack.py'))).toBe(true);
   const { spec } = unpackMod(example);
-  expect(unpackMod(kit['Aurora.ctmod.json']).spec).toEqual(spec);
   expect(unpackMod(kit['Aurora.ctmod']).spec).toEqual(spec);
 });
 it('round trips customized controls and scales reserved space', async () => {
@@ -66,7 +63,11 @@ it('rejects unsupported bindings, duplicate IDs, paths and scripts', () => {
   }
 });
 it('honors disabled switches and distinguishes missing speed from a stopped vehicle', async () => {
-  const mod = await loadMod(new File([JSON.stringify(template)], 'test.json'));
+  const bytes = zipSync({
+    'manifest.json': strToU8(JSON.stringify(template.manifest)),
+    'layout.json': strToU8(JSON.stringify(template.layout)),
+  });
+  const mod = await loadMod(new File([bytes.slice()], 'test.ctmod'));
   const fillText = vi.fn();
   const c = new Proxy(
     { canvas: { width: 1920, height: 1080 }, fillText },
@@ -131,4 +132,10 @@ it('accepts optional map curvature only within the unit interval', () => {
     });
   for (const n of [undefined, 0, 0.9, 1]) expect(() => parse(n)).not.toThrow();
   for (const n of [-0.1, 1.1]) expect(() => parse(n)).toThrow();
+});
+
+it('rejects loose JSON even when renamed, and packages with a JSON filename', async () => {
+  for (const name of ['theme.json', 'theme.ctmod'])
+    await expect(loadMod(new File([JSON.stringify(template)], name))).rejects.toThrow(/ctmod/);
+  await expect(loadMod(new File([new Uint8Array(example)], 'theme.json'))).rejects.toThrow(/ctmod/);
 });

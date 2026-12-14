@@ -5,7 +5,7 @@ import { validateSpec, type ModElement } from './schema';
 
 const MiB = 1024 * 1024;
 const json = (data?: Uint8Array) => {
-  if (!data || data.length > 512 * 1024) throw new Error('JSON · 512 KiB');
+  if (!data || data.length > 512 * 1024) throw new Error('CTMOD · 512 KiB');
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) as unknown;
 };
 
@@ -13,38 +13,35 @@ export const unpackMod = (bytes: Uint8Array) => {
   if (bytes.length > 12 * MiB) throw new Error('CTMOD · 12 MiB');
   const names = new Set<string>();
   let total = 0;
-  const zip = bytes[0] === 80 && bytes[1] === 75;
-  const files = zip
-    ? unzipSync(bytes, {
-        filter: ({ name, size, originalSize, compression }) => {
-          if (
-            names.size >= 48 ||
-            names.has(name) ||
-            !/^(manifest\.json|layout\.json|LICENSE\.txt|preview\.webp|assets\/(?:[\w-]+\.(?:png|webp))?|fonts\/(?:[\w-]+\.woff2)?)$/.test(
-              name,
-            )
-          )
-            throw new Error('ZIP · ' + name.slice(0, 100));
-          names.add(name);
-          total += Math.max(size, originalSize);
-          if (
-            total > 24 * MiB ||
-            originalSize > 8 * MiB ||
-            !Number.isSafeInteger(total) ||
-            !Number.isSafeInteger(originalSize) ||
-            originalSize < 0 ||
-            (compression === 0 && size !== originalSize)
-          )
-            throw new Error('ZIP · 24 MiB / 8 MiB');
-          return !name.endsWith('/');
-        },
-      })
-    : {};
-  const spec = validateSpec(
-    zip
-      ? { manifest: json(files['manifest.json']), layout: json(files['layout.json']) }
-      : json(bytes),
-  );
+  if (bytes[0] !== 80 || bytes[1] !== 75) throw new Error('Expected a .ctmod package');
+  const files = unzipSync(bytes, {
+    filter: ({ name, size, originalSize, compression }) => {
+      if (
+        names.size >= 48 ||
+        names.has(name) ||
+        !/^(manifest\.json|layout\.json|LICENSE\.txt|preview\.webp|assets\/(?:[\w-]+\.(?:png|webp))?|fonts\/(?:[\w-]+\.woff2)?)$/.test(
+          name,
+        )
+      )
+        throw new Error('ZIP · ' + name.slice(0, 100));
+      names.add(name);
+      total += Math.max(size, originalSize);
+      if (
+        total > 24 * MiB ||
+        originalSize > 8 * MiB ||
+        !Number.isSafeInteger(total) ||
+        !Number.isSafeInteger(originalSize) ||
+        originalSize < 0 ||
+        (compression === 0 && size !== originalSize)
+      )
+        throw new Error('ZIP · 24 MiB / 8 MiB');
+      return !name.endsWith('/');
+    },
+  });
+  const spec = validateSpec({
+    manifest: json(files['manifest.json']),
+    layout: json(files['layout.json']),
+  });
   const { assets, fonts } = spec.manifest;
   if (Object.keys(assets).length > 32 || Object.keys(fonts).length > 3)
     throw new Error('32 images / 3 fonts');
@@ -78,6 +75,7 @@ type Animation = NonNullable<ModElement['animation']>;
 export const motionKey = (a: Animation) => a.trigger + '/' + a.durationMs;
 
 export const loadMod = async (file: File) => {
+  if (!file.name.toLowerCase().endsWith('.ctmod')) throw new Error('Expected a .ctmod file');
   if (file.size > 12 * MiB) throw new Error('CTMOD · 12 MiB');
   const { spec, files } = unpackMod(new Uint8Array(await file.arrayBuffer()));
   const { assets, fonts, accent } = spec.manifest;

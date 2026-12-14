@@ -205,7 +205,6 @@ const ManagerBody = ({ close }: { close: () => void }) => {
   const [busy, setBusy] = useState(false);
   const builtin = useStudio((s) => s.options.telemetryStyle === 'atomic');
   const [imported, setImported] = useState(builtin);
-  const [source, setSource] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   const report = (reason: unknown) =>
     setError(reason instanceof Error ? reason.message : String(reason));
@@ -302,7 +301,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
               <span aria-live="polite">{copied ? t('mod_help_copied') : t('mod_help_copy')}</span>
             </Button>
           </li>
-          <li>{t('mod_help_load', { 0: '{', 1: '}' })}</li>
+          <li>{t('mod_help_load')}</li>
           <li>{t('mod_help_apply')}</li>
         </ol>
         <p className="mt-3">
@@ -315,7 +314,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
           type="file"
           hidden
           ref={picker}
-          accept=".ctmod,.json,.zip"
+          accept=".ctmod"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
@@ -342,29 +341,11 @@ const ManagerBody = ({ close }: { close: () => void }) => {
           <Button size="sm" variant="tonal" onClick={() => example('Retro.ctmod')}>
             {t('mod_retro')}
           </Button>
-          <span className="text-body text-muted-foreground">.ctmod / .json</span>
+          <span className="text-body text-muted-foreground">.ctmod</span>
           <a className="text-body text-primary underline" href={sdk + sample} download>
             {t('mod_example')}
           </a>
         </div>
-        <details className="text-body">
-          <summary className="cursor-pointer">{t('mod_paste')}</summary>
-          <textarea
-            className="my-2 h-28 w-full rounded-lg bg-background p-3 font-mono"
-            aria-label={t('mod_paste')}
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-            maxLength={524288}
-            spellCheck={false}
-          />
-          <Button
-            size="sm"
-            disabled={!source.trim()}
-            onClick={() => inspect(() => loadMod(new File([source], 'custom.ctmod.json')))}
-          >
-            {t('mod_check')}
-          </Button>
-        </details>
         <Show when={error}>
           <div role="alert" className="rounded-lg bg-muted p-3 text-body">
             <strong>{t('mod_error')}</strong>

@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => {
             'models/formula-*.webp',
             'models/cockpit-*.webp',
             'models/atomic.ctmod',
-            'mod-sdk/v1/*.{zip,json,ctmod,md}',
+            'mod-sdk/v1/*.{zip,ctmod,md}',
           ],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: basePath.endsWith('/preview/pr-1/')
