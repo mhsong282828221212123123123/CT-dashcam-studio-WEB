@@ -21,6 +21,7 @@ type Context = CanvasRenderingContext2D;
 type Frame = {
   shell: HTMLImageElement | HTMLCanvasElement;
   yoke?: HTMLImageElement;
+  vents?: { clock: HTMLCanvasElement; pedals: HTMLCanvasElement };
   emitters?: Record<'red' | 'green', HTMLCanvasElement>;
 };
 const frames = new Map<CockpitStyle, Frame>();
@@ -108,7 +109,9 @@ export const prepareCockpit = (style: CockpitStyle) => {
     style === 'pegasus' ? loadTexture('pegasus-yoke') : undefined,
   ])
     .then(([shell, yoke]) => {
-      frames.set(style, yoke ? { ...pegasusFrame(shell), yoke } : { shell });
+      if (yoke) frames.set(style, { ...pegasusFrame(shell), yoke });
+      else if (style === 'axis') frames.set(style, { shell, vents: axisVents(shell) });
+      else frames.set(style, { shell });
     })
     .catch((error: unknown) => {
       loading.delete(style);
@@ -131,11 +134,63 @@ const plate = (c: Context, points: number[], color: string | CanvasGradient) => 
   c.fill();
 };
 
-const screen = (c: Context, x: number, y: number, w: number, h: number, r = 5, bg = '#080e14') => {
+const screen = (
+  c: Context,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r = 5,
+  bg: string | CanvasGradient = '#080e14',
+) => {
   c.fillStyle = bg;
   c.beginPath();
   c.roundRect(x, y, w, h, r);
   c.fill();
+};
+
+// The toggles are part of the Axis texture. Render the inset grilles once at
+// native resolution and reuse them for every preview and export frame.
+const axisVents = (shell: HTMLImageElement) => {
+  const grille = (w: number, h: number, columns: number) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const c = canvas.getContext('2d')!;
+    const rim = c.createLinearGradient(0, 0, 0, h);
+    rim.addColorStop(0, '#484638');
+    rim.addColorStop(0.08, '#292922');
+    rim.addColorStop(0.92, '#1d1d19');
+    rim.addColorStop(1, '#39382d');
+    screen(c, 0, 0, w, h, 4, '#0c0b09');
+    screen(c, 1, 1, w - 2, h - 2, 4, rim);
+    const slot = (w - 28 - (columns - 1) * 5) / columns;
+    for (let row = 0; row < 4; row++) {
+      const top = h / 2 - 24 + row * 12;
+      const slat = c.createLinearGradient(0, top, 0, top + 12);
+      slat.addColorStop(0, '#10100d');
+      slat.addColorStop(0.44, '#050503');
+      slat.addColorStop(0.52, '#615b48');
+      slat.addColorStop(0.65, '#39382e');
+      slat.addColorStop(1, '#191914');
+      for (let i = 0; i < columns; i++) {
+        screen(c, 14 + i * (slot + 5), top, slot, 12, 2, slat);
+      }
+    }
+    const shade = c.createLinearGradient(0, 0, w, 0);
+    shade.addColorStop(0, '#0b08075c');
+    shade.addColorStop(0.36, '#0b080700');
+    shade.addColorStop(1, '#0b080774');
+    screen(c, 1, 1, w - 2, h - 2, 4, shade);
+    // The clock's original fasteners sit outside its inset.
+    if (columns > 1) {
+      for (const x of [4, w - 12]) {
+        for (const v of [4, h - 12]) c.drawImage(shell, 1337, 871, 8, 8, x, v, 8, 8);
+      }
+    }
+    return canvas;
+  };
+  return { clock: grille(130, 70, 1), pedals: grille(216, 65, 2) };
 };
 
 const text = (
@@ -658,6 +713,10 @@ export const drawCockpit = (
       text(c, mode, 1400, 801, 26, 186, cyan, true);
     }
   } else if (style === 'axis') {
+    if (frame?.vents) {
+      c.drawImage(frame.vents.clock, 410, 846);
+      c.drawImage(frame.vents.pedals, 1267, 867);
+    }
     screen(c, 405, 790, 137, 45, 4, '#18130d');
     if (options.timestamp) {
       text(c, date, 474, 801, 14, 130, amber);
