@@ -628,9 +628,7 @@ const dial = (c: Context, x: number, y: number, r: number) => {
   }
 };
 
-// The two four-camera layouts need a clear view all the way to the bottom of
-// the side feeds. Keep the original instrument sizes; only the center rises
-// above the camera boundary. Single-camera playback retains the full canopy.
+// Keep the sides below the video boundary in every layout. Only the center rises above it.
 const clipCockpit = (c: Context, style: Exclude<CockpitStyle, 'pegasus'>) => {
   const side = style === 'federation' ? 422 : 572;
   const bevel = side + 62;
@@ -702,8 +700,7 @@ export const drawCockpit = (
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
-  // Pegasus rails and opening effects frame the full composite in every layout.
-  const compact = style !== 'pegasus' && options.layout !== 'single';
+  const compact = style !== 'pegasus';
   const side = compact ? clipCockpit(c, style) : 0;
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
