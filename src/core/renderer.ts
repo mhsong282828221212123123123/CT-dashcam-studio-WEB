@@ -11,7 +11,7 @@ import {
   ROADSTER_UNIT_WIDTH,
 } from './roadster-cockpit';
 import { drawSignatureTelemetry, SIGNATURE_WEIGHTS } from './signature-telemetry';
-import { CLASSIC_COLORS, drawSteeringPath } from './steering-path';
+import { CLASSIC_COLORS, drawSteeringPath, smoothSteering } from './steering-path';
 import { drawStudioTelemetry } from './studio-telemetry';
 import {
   type CardPalette,
@@ -690,6 +690,7 @@ export class OverlayRenderer {
         quad ? Math.floor(frontH / 2) : frontH,
         telemetry,
         options.telemetryStyle,
+        smoothSteering(decoder, currentTimeSec, fps, telemetry.steering_deg),
       );
     }
 

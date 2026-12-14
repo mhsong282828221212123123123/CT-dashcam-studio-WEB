@@ -1,4 +1,4 @@
-import type { TelemetryData } from './sei-decoder';
+import type { RealTeslaSEIDecoder, TelemetryData } from './sei-decoder';
 import type { TelemetryStyle } from './telemetry-style';
 
 export const CLASSIC_COLORS = {
@@ -22,6 +22,50 @@ export const pathColor = (mode: string, style?: TelemetryStyle) => {
   return Object.hasOwn(colors, mode) ? colors[mode as keyof typeof colors] : colors.MANUAL;
 };
 
+// [steering wheel degrees, path display degrees]
+const PATH_ANGLES = [
+  [1, 0],
+  [2, 0.2],
+  [3, 0.5],
+  [4, 1.5],
+  [5, 3],
+  [7, 6],
+  [10, 10],
+] as const;
+
+export const pathAngle = (angle: number) => {
+  const magnitude = Math.abs(angle);
+  if (magnitude <= 1) return 0;
+  for (let i = 1; i < PATH_ANGLES.length; i++) {
+    const [input, output] = PATH_ANGLES[i];
+    if (magnitude > input) continue;
+    const [from, start] = PATH_ANGLES[i - 1];
+    const t = (magnitude - from) / (input - from);
+    return Math.sign(angle) * (start + t * (output - start));
+  }
+  return angle;
+};
+
+// Sample the same centered 150 ms of source media on playback, seek and export.
+export const smoothSteering = (
+  decoder: RealTeslaSEIDecoder | null | undefined,
+  seconds: number,
+  fps: number,
+  fallback: number,
+) => {
+  if (!decoder?.hasSeiData || !Number.isFinite(fallback)) return fallback;
+  let sum = 0;
+  let count = 0;
+  for (let offsetMs = -70; offsetMs <= 70; offsetMs += 10) {
+    const frame = decoder.getFrameIndexAtTime(seconds + offsetMs / 1000, fps);
+    const angle = decoder.getFrameTelemetry(frame).steering_deg;
+    if (!Number.isFinite(angle)) continue;
+    sum += angle;
+    count++;
+  }
+  return count ? sum / count : fallback;
+};
+
 export const steeringPath = (width: number, height: number, speed: number, angle: number) => {
   if (!Number.isFinite(speed) || !Number.isFinite(angle) || speed <= 0) return null;
   // Screen-space perspective, calibrated to reach 38% of the front view at 50 km/h.
@@ -29,10 +73,8 @@ export const steeringPath = (width: number, height: number, speed: number, angle
   const length = height * 0.532 * reach;
   const base = Math.min(width * 0.12, height * 0.26);
   const tip = base * (1 - 0.94 * reach);
-  // Ignore small steering corrections and blend back to full curvature by 15°.
-  const t = Math.min(1, (Math.abs(angle) - 5) / 10);
-  const pathAngle = t <= 0 ? 0 : angle * t * t * (3 - 2 * t);
-  const bend = width * 0.39 * Math.tanh(pathAngle * (0.005 + 0.011 * reach)) * Math.sqrt(reach);
+  const bend =
+    width * 0.39 * Math.tanh(pathAngle(angle) * (0.005 + 0.011 * reach)) * Math.sqrt(reach);
   return { length, base, tip, bend };
 };
 
@@ -42,8 +84,9 @@ export const drawSteeringPath = (
   height: number,
   telemetry: TelemetryData,
   style?: TelemetryStyle,
+  angle = telemetry.steering_deg,
 ) => {
-  const path = steeringPath(width, height, telemetry.speed_kmh, telemetry.steering_deg);
+  const path = steeringPath(width, height, telemetry.speed_kmh, angle);
   if (!path) return;
   const { length, base, tip, bend } = path;
   const center = width / 2;
