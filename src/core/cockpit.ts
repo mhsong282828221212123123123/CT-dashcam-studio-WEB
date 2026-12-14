@@ -13,35 +13,83 @@ import {
   timestampParts,
 } from './telemetry-style';
 
+import type { PegasusMotion } from './overlay-transition';
 import type { RenderOptions } from './renderer';
 
 // Coordinates are in the native 1672 x 941 cockpit texture space.
 type Context = CanvasRenderingContext2D;
-type Frame = { shell: HTMLImageElement; closed?: HTMLCanvasElement };
+type Frame = {
+  shell: HTMLImageElement | HTMLCanvasElement;
+  emitters?: Record<'red' | 'green', HTMLCanvasElement>;
+};
 const frames = new Map<CockpitStyle, Frame>();
 const loading = new Map<CockpitStyle, Promise<void>>();
 
-const closedFrame = (shell: HTMLImageElement) => {
-  const canvas = document.createElement('canvas');
-  canvas.width = shell.naturalWidth;
-  canvas.height = shell.naturalHeight;
-  const c = canvas.getContext('2d')!;
-  c.drawImage(shell, 0, 0);
-  // Change only the luminous seams, retaining neutral enamel and gold trim.
-  const pixels = c.getImageData(0, 0, canvas.width, canvas.height);
+// Extract the illuminated recesses once. The enamel, engraved markings and
+// exposed metal stay neutral in every mode, including during the pulse.
+const pegasusFrame = (source: HTMLImageElement): Frame => {
+  const w = source.naturalWidth,
+    h = source.naturalHeight;
+  const layer = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas.getContext('2d')!;
+  };
+  const shell = layer();
+  shell.drawImage(source, 0, 0);
+  const pixels = shell.getImageData(0, 0, w, h);
   const data = pixels.data;
+  const red = layer(),
+    green = layer();
+  // Trace both halves of the crystal channels. The source also has red
+  // reflections and printed stripes on the armor, which must stay white.
+  const channels = new Path2D(
+    [
+      'M14 406 L28 413 68 561 49 553 Z',
+      'M74 615 L87 617 108 673 96 669 Z',
+      'M0 715 L32 683 76 693 0 761 Z',
+      'M14 826 L19 825 40 865 35 863 Z',
+      'M74 941 L81 904 87 903 81 941 Z',
+      'M423 768 L439 756 456 755 468 749 525 761 530 769 Z',
+      'M548 709 L584 709 592 723 604 724 642 817 601 801 558 719 Z',
+      'M653 746 L684 804 712 838 708 839 681 808 651 748 Z',
+      'M331 889 L357 888 402 847 501 847 529 865 547 906 607 932 611 941 534 941 498 877 481 868 419 868 370 915 349 915 Z',
+    ].join(' '),
+  );
+  red.fill(channels);
+  red.save();
+  red.translate(w, 0);
+  red.scale(-1, 1);
+  red.fill(channels);
+  red.restore();
+  const ruby = red.getImageData(0, 0, w, h),
+    emerald = green.createImageData(w, h);
   for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
     const r = data[i],
       g = data[i + 1],
       b = data[i + 2];
-    if (r > g + 9 && b >= g - 12) {
-      data[i] = g;
-      data[i + 1] = r;
-      data[i + 2] = Math.max(b, g + 0.62 * (r - g));
+    const coverage = ruby.data[i + 3] / 255;
+    const gray = 0.28 * r + 0.58 * g + 0.14 * b;
+    // White ceramic in light, graphite in shadow. Unlit channels are dark.
+    const ceramic = gray + Math.min(28, gray * 0.16);
+    const neutral = ceramic + coverage * (18 + gray * 0.21 - ceramic);
+    if (coverage > 0) {
+      ruby.data[i] = r;
+      ruby.data[i + 1] = g;
+      ruby.data[i + 2] = b;
+      emerald.data[i] = g;
+      emerald.data[i + 1] = r;
+      emerald.data[i + 2] = g + 0.56 * (r - g);
+      ruby.data[i + 3] = emerald.data[i + 3] = coverage * data[i + 3];
     }
+    data[i] = data[i + 1] = data[i + 2] = neutral;
   }
-  c.putImageData(pixels, 0, 0);
-  return canvas;
+  shell.putImageData(pixels, 0, 0);
+  red.putImageData(ruby, 0, 0);
+  green.putImageData(emerald, 0, 0);
+  return { shell: shell.canvas, emitters: { red: red.canvas, green: green.canvas } };
 };
 
 export const prepareCockpit = (style: CockpitStyle) => {
@@ -52,7 +100,7 @@ export const prepareCockpit = (style: CockpitStyle) => {
   const ready = shell
     .decode()
     .then(() => {
-      frames.set(style, { shell, closed: style === 'pegasus' ? closedFrame(shell) : undefined });
+      frames.set(style, style === 'pegasus' ? pegasusFrame(shell) : { shell });
     })
     .catch((error: unknown) => {
       loading.delete(style);
@@ -112,23 +160,28 @@ const radial = (c: Context, x: number, y: number, r: number, colors: string[]) =
   c.fill();
 };
 
-const armor = (c: Context, frame: Frame, p: number) => {
-  const { shell, closed } = frame;
-  if (!closed) return;
-  const draw = (image: CanvasImageSource) => {
-    // Retract each rail into its socket, leaving its lower edge attached.
-    const height = 644 * (0.22 + 0.78 * p);
-    c.drawImage(image, 0, 0, 140, 644, 0, 644 - height, 140, height);
-    c.drawImage(image, 1532, 0, 140, 644, 1532, 644 - height, 140, height);
-    c.drawImage(image, 0, 644, 1672, 297, 0, 644, 1672, 297);
-  };
-  if (p < 1) draw(closed);
-  if (p > 0) {
+const armor = (c: Context, frame: Frame, p: number, motion: PegasusMotion) => {
+  const { shell, emitters } = frame;
+  const glow = motion.light && emitters?.[motion.light];
+  const height = 644 * (0.22 + 0.78 * p);
+  const region = (x: number, y: number, width: number, h: number, phase: number) => {
+    const dh = y === 0 ? height : h;
+    const dy = y + h - dh;
+    c.drawImage(shell, x, y, width, h, x, dy, width, dh);
+    if (!glow || p === 0) return;
+    const t = motion.elapsed;
     c.save();
-    c.globalAlpha = p;
-    draw(shell);
+    c.globalAlpha =
+      p * (0.87 + 0.095 * Math.sin(3.6 * t - phase) + 0.035 * Math.sin(6.1 * t + phase));
+    c.drawImage(glow, x, y, width, h, x, dy, width, dh);
     c.restore();
-  }
+  };
+  // Stagger the pulse along the rails and toward the center of the dashboard.
+  region(0, 0, 140, 644, 0);
+  region(1532, 0, 140, 644, 0);
+  region(0, 644, 310, 297, 0.8);
+  region(310, 644, 1052, 297, 1.65);
+  region(1362, 644, 310, 297, 0.8);
   // Interlocking shutters slide away from the luminous core on both sides.
   for (const side of [-1, 1]) {
     c.save();
@@ -137,45 +190,45 @@ const armor = (c: Context, frame: Frame, p: number) => {
       c.scale(-1, 1);
     }
     const metal = c.createLinearGradient(0, 690, 0, 842);
-    ['#f4eff1', '#aaa7ae', '#d7d0d1', '#777580'].forEach((v, i) => metal.addColorStop(i / 3, v));
+    ['#ffffff', '#cccccc', '#eeeeee', '#939393'].forEach((v, i) => metal.addColorStop(i / 3, v));
     const slide = p * 86;
     c.save();
     polygon(c, [517, 701, 627, 703, 686, 840, 572, 830]);
     c.clip();
     c.translate(-slide, 0);
-    plate(c, [503, 701, 608, 706, 664, 844, 540, 819], '#29242a');
+    plate(c, [503, 701, 608, 706, 664, 844, 540, 819], '#292929');
     plate(c, [507, 700, 604, 706, 658, 838, 543, 818], metal);
-    plate(c, [521, 709, 602, 709, 627, 776, 595, 720], '#fff7fa');
-    plate(c, [526, 712, 552, 719, 594, 810, 641, 830, 586, 818], '#696875');
-    plate(c, [531, 711, 550, 717, 596, 808, 640, 827, 599, 802, 560, 718], '#f8f7ff85');
-    plate(c, [557, 724, 577, 727, 616, 809, 596, 798], '#5d5660');
+    plate(c, [521, 709, 602, 709, 627, 776, 595, 720], '#ffffff');
+    plate(c, [526, 712, 552, 719, 594, 810, 641, 830, 586, 818], '#696969');
+    plate(c, [531, 711, 550, 717, 596, 808, 640, 827, 599, 802, 560, 718], '#f8f8f885');
+    plate(c, [557, 724, 577, 727, 616, 809, 596, 798], '#5d5d5d');
     for (let j = 0; j < 5; j++) {
       const x = 563 + j * 6,
         y = 733 + j * 13;
-      plate(c, [x, y, x + 14, y + 2, x + 17, y + 8, x + 3, y + 6], '#24232c');
+      plate(c, [x, y, x + 14, y + 2, x + 17, y + 8, x + 3, y + 6], '#242424');
     }
-    plate(c, [588, 735, 598, 735, 631, 817, 624, 811], p > 0.5 ? '#ff324f' : '#42ffbd');
+    plate(c, [588, 735, 598, 735, 631, 817, 624, 811], '#f7f7f7');
     c.restore();
     c.save();
     polygon(c, [330, 884, 400, 842, 523, 842, 610, 941, 350, 941]);
     c.clip();
     c.translate(0, 98 * p);
     const enamel = c.createLinearGradient(460, 845, 478, 943);
-    ['#fffaff', '#cbc6c9', '#b7b4bc', '#9d98a0'].forEach((v, i) => enamel.addColorStop(i / 3, v));
-    plate(c, [327, 904, 397, 845, 517, 845, 552, 909, 598, 930, 603, 954, 315, 954], '#342b33');
+    ['#ffffff', '#eaeaea', '#d8d8d8', '#ababab'].forEach((v, i) => enamel.addColorStop(i / 3, v));
+    plate(c, [327, 904, 397, 845, 517, 845, 552, 909, 598, 930, 603, 954, 315, 954], '#343434');
     plate(c, [332, 905, 400, 848, 514, 848, 550, 912, 595, 933, 600, 954, 316, 954], enamel);
-    plate(c, [351, 893, 400, 848, 514, 848, 519, 856, 406, 856], '#f2eff2');
-    plate(c, [348, 898, 406, 856, 420, 859, 377, 903, 358, 934], '#827f87');
-    plate(c, [514, 848, 550, 912, 595, 933, 590, 946, 537, 920, 505, 856], '#75717a');
+    plate(c, [351, 893, 400, 848, 514, 848, 519, 856, 406, 856], '#f2f2f2');
+    plate(c, [348, 898, 406, 856, 420, 859, 377, 903, 358, 934], '#828282');
+    plate(c, [514, 848, 550, 912, 595, 933, 590, 946, 537, 920, 505, 856], '#757575');
     plate(
       c,
       [446, 858, 449, 858, 464, 886, 508, 896, 534, 944, 530, 944, 506, 898, 462, 888],
-      '#514853',
+      '#515151',
     );
-    plate(c, [371, 916, 432, 916, 453, 945, 449, 945, 430, 919, 371, 919], '#4e4349');
+    plate(c, [371, 916, 432, 916, 453, 945, 449, 945, 430, 919, 371, 919], '#4e4e4e');
     for (let j = 0; j < 4; j++) {
       const x = 405 + j * 8;
-      plate(c, [x, 887, x + 7, 878, x + 12, 878, x + 5, 887], '#568a81');
+      plate(c, [x, 887, x + 7, 878, x + 12, 878, x + 5, 887], '#858585');
     }
     c.restore();
     c.restore();
@@ -291,7 +344,7 @@ export const drawCockpit = (
   seconds: number,
   options: RenderOptions,
   blink: boolean,
-  opening: number,
+  motion?: PegasusMotion,
 ) => {
   const frame = frames.get(style);
   const k = c.canvas.width / 1672;
@@ -305,13 +358,14 @@ export const drawCockpit = (
   const amber = '#ffcf73',
     cyan = '#62ebff',
     white = '#edf6ff';
+  const opening = motion?.progress ?? 0;
   const p = opening * opening * (3 - 2 * opening);
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
-    if (style === 'pegasus') armor(c, frame, p);
+    if (style === 'pegasus' && motion) armor(c, frame, p, motion);
     else c.drawImage(frame.shell, 0, 0);
   }
   drawMap(c, style, t, options.map);
@@ -397,7 +451,8 @@ export const drawCockpit = (
     screen(c, 1431, 804, 117, 58, 6);
     if (options.fsd) text(c, mode, 1489, 832, 25, 107, cyan);
   } else {
-    const light = p > 0.5 ? '#ff4159' : '#43ffb0';
+    const green = motion?.light === 'green';
+    const light = green ? '#43ff9a' : motion?.light === 'red' ? '#ff4159' : white;
     plate(c, [379, 769, 525, 769, 557, 838, 406, 838], '#101319');
     if (options.timestamp) {
       text(c, date, 459, 787, 17, 143, white, true);
@@ -449,22 +504,22 @@ export const drawCockpit = (
         1399,
         824,
       ]);
-      c.fillStyle = '#10232e';
+      c.fillStyle = '#14171b';
       c.fill();
-      c.strokeStyle = cyan;
+      c.strokeStyle = light;
       c.lineWidth = 1.7;
       c.stroke();
-      text(c, mode, (1379 + right) / 2, 803, 28, right - 1391, cyan, true);
+      text(c, mode, (1379 + right) / 2, 803, 28, right - 1391, light, true);
     }
-    if (p > 0) {
+    if (p > 0 && motion?.light) {
       c.save();
       c.globalAlpha = p;
       c.translate(0, 32 * (1 - p));
-      plate(c, [687, 674, 725, 638, 947, 638, 985, 674], '#1a0b12');
-      c.strokeStyle = '#ff475d';
+      plate(c, [687, 674, 725, 638, 947, 638, 985, 674], green ? '#071b13' : '#1a0b12');
+      c.strokeStyle = light;
       c.lineWidth = 2;
       c.stroke();
-      text(c, i18n.t('hud_destroy_mode'), 836, 656, 20, 222, '#ffb4bb', true);
+      text(c, i18n.t('hud_destroy_mode'), 836, 656, 20, 222, green ? '#abffda' : '#ffb4bb', true);
       c.restore();
     }
   }

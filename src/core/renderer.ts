@@ -3,6 +3,7 @@ import { drawCockpit } from './cockpit';
 import { boosterMotion } from './formula-boost';
 import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
+import { pegasusMotion } from './overlay-transition';
 import { drawQRCode } from './qr-code';
 import { correctRearFrame } from './rear-correction';
 import {
@@ -12,7 +13,6 @@ import {
   ROADSTER_UNIT_WIDTH,
 } from './roadster-cockpit';
 import { drawSignatureTelemetry, SIGNATURE_WEIGHTS } from './signature-telemetry';
-import { pegasus } from './speed-transition';
 import { CLASSIC_COLORS, drawSteeringPath, smoothSteering } from './steering-path';
 import { drawStudioTelemetry } from './studio-telemetry';
 import {
@@ -792,13 +792,6 @@ export class OverlayRenderer {
 
     // 2. Bottom HUD Bar
     if (hasBottomHud && isCockpit(options.telemetryStyle)) {
-      const change =
-        options.telemetryStyle === 'pegasus'
-          ? pegasus.transitionAt(decoder, currentTimeSec, fps, clip)
-          : undefined;
-      const opening = change
-        ? pegasus.progressAt(change, currentTimeSec)
-        : Number(!decoder?.sortedKeys.length && telemetry.speed_kmh > 100);
       drawCockpit(
         ctx,
         options.telemetryStyle,
@@ -807,7 +800,9 @@ export class OverlayRenderer {
         currentTimeSec,
         options,
         Math.floor(currentTimeSec * 3.5) % 2 === 0,
-        opening,
+        options.telemetryStyle === 'pegasus'
+          ? pegasusMotion(decoder, currentTimeSec, fps, telemetry.ap_mode, clip)
+          : undefined,
       );
       return;
     }

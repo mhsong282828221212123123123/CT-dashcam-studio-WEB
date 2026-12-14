@@ -10,10 +10,10 @@ import { RESOLUTIONS, type CameraKey } from './constants';
 import { resolveVideoEncoderConfig } from './encoder-config';
 import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
+import { linkPegasusClips } from './overlay-transition';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
 import { DEFAULT_TELEMETRY } from './sei-decoder';
-import { pegasus } from './speed-transition';
 import { isCockpit } from './telemetry-style';
 
 import type { RealTeslaSEIDecoder, TelemetryData } from './sei-decoder';
@@ -850,7 +850,7 @@ export class WebCodecsExporter {
             linkBoosterClips(segment.clip, decoder, next.clip, config.sourceFps);
           }
           if (next && config.options.telemetryStyle === 'pegasus') {
-            pegasus.linkClips(segment.clip, decoder, next.clip, config.sourceFps);
+            linkPegasusClips(segment.clip, decoder, next.clip, config.sourceFps);
           }
           cumulativeCompletedSec += Math.max(0.01, segment.endSec - segment.startSec);
         } finally {

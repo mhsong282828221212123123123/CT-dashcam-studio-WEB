@@ -2,9 +2,11 @@ import { clamp } from 'es-toolkit';
 
 import { parseTimestampSec, type ClipItem } from './clip-scanner';
 
-import type { RealTeslaSEIDecoder } from './sei-decoder';
+import type { RealTeslaSEIDecoder, TelemetryData } from './sei-decoder';
 
-export const createSpeedTransition = (shouldOpen: (speed: number, wasOpen: boolean) => boolean) => {
+export const createOverlayTransition = (
+  shouldOpen: (sample: TelemetryData, wasOpen: boolean) => boolean,
+) => {
   type Transition = { time: number; start: number; opening: boolean };
   const progressAt = (change: Transition, seconds: number) =>
     clamp(change.start + (seconds - change.time) / (change.opening ? 0.635 : -0.465), 0, 1);
@@ -23,11 +25,11 @@ export const createSpeedTransition = (shouldOpen: (speed: number, wasOpen: boole
       : decoder.sortedKeys;
     const changes: Transition[] = initial ? [initial] : [];
     for (const frame of keys) {
-      const speed = decoder.telemetryCache.get(frame)?.speed_kmh;
-      if (speed === undefined || !Number.isFinite(speed)) continue;
+      const sample = decoder.telemetryCache.get(frame);
+      if (!sample) continue;
       const previous = changes.at(-1);
       const wasOpen = previous?.opening ?? false;
-      const opening = shouldOpen(speed, wasOpen);
+      const opening = shouldOpen(sample, wasOpen);
       if (opening === wasOpen) continue;
       const time = times?.[frame] ?? frame / fps;
       changes.push({ time, opening, start: previous ? progressAt(previous, time) : 0 });
@@ -73,4 +75,32 @@ export const createSpeedTransition = (shouldOpen: (speed: number, wasOpen: boole
   return { transitionAt, progressAt, linkClips };
 };
 
-export const pegasus = createSpeedTransition((speed) => speed > 100);
+const emission = (mode: string) => {
+  if (mode === 'AUTOPILOT') return 'red';
+  if (mode === 'FSD ACTIVE' || mode === 'FSD') return 'green';
+  return null;
+};
+
+// Changing between assisted modes switches the emitters without cycling the armor.
+const pegasus = createOverlayTransition(({ ap_mode }) => emission(ap_mode) !== null);
+export const linkPegasusClips = pegasus.linkClips;
+
+export type PegasusMotion = { progress: number; light: 'red' | 'green' | null; elapsed: number };
+export const pegasusMotion = (
+  decoder: RealTeslaSEIDecoder | null | undefined,
+  seconds: number,
+  fps: number,
+  mode: string,
+  clip?: ClipItem,
+): PegasusMotion => {
+  const light = emission(mode);
+  const change = pegasus.transitionAt(decoder, seconds, fps, clip);
+  const progress = change
+    ? pegasus.progressAt(change, seconds)
+    : Number(!decoder?.sortedKeys.length && light !== null);
+  return {
+    progress,
+    light,
+    elapsed: change ? seconds - change.time : seconds,
+  };
+};

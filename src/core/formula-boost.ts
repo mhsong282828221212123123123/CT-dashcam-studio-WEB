@@ -1,6 +1,6 @@
 import { clamp } from 'es-toolkit';
 
-import { createSpeedTransition } from './speed-transition';
+import { createOverlayTransition } from './overlay-transition';
 
 import type { ClipItem } from './clip-scanner';
 import type { RealTeslaSEIDecoder } from './sei-decoder';
@@ -25,8 +25,9 @@ export const redDialSegments = (openingSec: number) => {
   return Math.max(0, DIAL_SECTORS - spent);
 };
 
-const { transitionAt, progressAt, linkClips } = createSpeedTransition((speed, wasOpen) =>
-  wasOpen ? speed >= 100 : speed >= 120,
+const { transitionAt, progressAt, linkClips } = createOverlayTransition(
+  ({ speed_kmh: speed }, wasOpen) =>
+    Number.isFinite(speed) ? speed >= (wasOpen ? 100 : 120) : wasOpen,
 );
 export const linkBoosterClips = linkClips;
 

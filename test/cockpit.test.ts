@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { drawCockpit } from '../src/core/cockpit';
+import { linkPegasusClips, pegasusMotion } from '../src/core/overlay-transition';
 import { DEFAULT_RENDER_OPTIONS } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '../src/core/sei-decoder';
-import { pegasus } from '../src/core/speed-transition';
 
 import type { ClipItem } from '../src/core/clip-scanner';
 
@@ -18,10 +18,10 @@ const clip = (time: string): ClipItem => ({
   totalFrames: 2160,
 });
 
-const samples = (data: [number, number][]) => {
+const samples = (data: [number, string, number][]) => {
   const decoder = new RealTeslaSEIDecoder();
-  decoder.sortedKeys = data.map(([, speed_kmh], i) => {
-    decoder.telemetryCache.set(i, { ...DEFAULT_TELEMETRY, speed_kmh });
+  decoder.sortedKeys = data.map(([, ap_mode, speed_kmh], i) => {
+    decoder.telemetryCache.set(i, { ...DEFAULT_TELEMETRY, ap_mode, speed_kmh });
     return i;
   });
   decoder.setSampleTimes(Float64Array.from(data, ([time]) => time));
@@ -29,16 +29,16 @@ const samples = (data: [number, number][]) => {
 };
 
 const position = (decoder: RealTeslaSEIDecoder, time: number, clip?: ClipItem) => {
-  const change = pegasus.transitionAt(decoder, time, 36, clip);
-  return change ? pegasus.progressAt(change, time) : 0;
+  return pegasusMotion(decoder, time, 36, 'AUTOPILOT', clip).progress;
 };
 
 describe('Pegasus armor', () => {
-  it('opens strictly above 100 km/h and retracts at 100 even on reverse seeks', () => {
+  it('stays folded at high speed in Manual and TACC and opens at zero speed in Autopilot', () => {
     const run = samples([
-      [0, 100],
-      [1, 100.1],
-      [2, 100],
+      [0, 'MANUAL', 150],
+      [0.4, 'TACC', 150],
+      [1, 'AUTOPILOT', 0],
+      [2, 'TACC', 160],
     ]);
     expect(position(run, 2.5)).toBe(0);
     expect(position(run, 2.2325)).toBeCloseTo(0.5);
@@ -47,21 +47,60 @@ describe('Pegasus armor', () => {
     expect(position(run, 0.9)).toBe(0);
   });
 
+  it('keeps the same motion and animation clock across Autopilot and FSD', () => {
+    const run = samples([
+      [0, 'AUTOPILOT', 25],
+      [0.2, 'FSD ACTIVE', 0],
+      [1, 'AUTOPILOT', 160],
+      [2, 'MANUAL', 160],
+    ]);
+    expect(pegasusMotion(run, 0.1, 36, 'AUTOPILOT').light).toBe('red');
+    expect(pegasusMotion(run, 0.3175, 36, 'FSD ACTIVE').progress).toBeCloseTo(0.5);
+    expect(pegasusMotion(run, 0.8, 36, 'FSD ACTIVE')).toEqual({
+      light: 'green',
+      progress: 1,
+      elapsed: 0.8,
+    });
+    expect(pegasusMotion(run, 1, 36, 'AUTOPILOT')).toEqual({
+      light: 'red',
+      progress: 1,
+      elapsed: 1,
+    });
+    expect(pegasusMotion(run, 2.5, 36, 'MANUAL').progress).toBe(0);
+    expect(pegasusMotion(run, 0.8, 36, 'FSD ACTIVE').light).toBe('green');
+  });
+
+  it.each([
+    ['FSD ACTIVE', 'green'],
+    ['FSD', 'green'],
+    ['AUTOPILOT', 'red'],
+    ['TACC', null],
+    ['MANUAL', null],
+    ['', null],
+  ] as const)('uses the raw %s mode for a still preview', (mode, light) => {
+    expect(pegasusMotion(null, 4, 36, mode)).toEqual({
+      light,
+      progress: Number(!!light),
+      elapsed: 4,
+    });
+  });
+
   it('continues a partial deployment only across adjacent clips', () => {
     const first = clip('22-10-00'),
       next = clip('22-11-00'),
       far = clip('22-15-00');
     const a = samples([
-        [0, 98],
-        [59.7, 112],
+        [0, 'TACC', 145],
+        [59.7, 'FSD ACTIVE', 55],
       ]),
       b = samples([
-        [0, 115],
-        [0.45, 99],
+        [0, 'AUTOPILOT', 51],
+        [0.45, 'MANUAL', 155],
       ]);
-    pegasus.linkClips(first, a, next, 36);
-    pegasus.linkClips(first, a, far, 36);
+    linkPegasusClips(first, a, next, 36);
+    linkPegasusClips(first, a, far, 36);
     expect(position(b, 0, next)).toBeCloseTo(position(a, 60, first));
+    expect(pegasusMotion(b, 0, 36, 'AUTOPILOT', next).elapsed).toBeCloseTo(0.3);
     expect(position(b, 0.4, next)).toBe(1);
     expect(position(b, 0, far)).toBe(0);
     expect(position(b, 1, next)).toBe(0);
@@ -88,7 +127,7 @@ describe.each(['federation', 'axis', 'pegasus'] as const)('%s clock', (style) =>
         2,
         { ...DEFAULT_RENDER_OPTIONS, qr: false, map: false, timestamp },
         false,
-        0,
+        pegasusMotion(null, 2, 36, 'FSD ACTIVE'),
       );
     render(true);
     const values = () => fillText.mock.calls.map(([s]) => s);

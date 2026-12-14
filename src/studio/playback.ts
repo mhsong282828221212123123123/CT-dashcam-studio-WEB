@@ -6,10 +6,10 @@ import { prepareCockpit } from '@/core/cockpit';
 import { CAMERA_KEYS, type CameraKey } from '@/core/constants';
 import { linkBoosterClips } from '@/core/formula-boost';
 import { prepareFormula, formulaReady } from '@/core/formula-telemetry';
+import { linkPegasusClips } from '@/core/overlay-transition';
 import { clampPlaybackSpeed } from '@/core/playback-speed';
 import { OverlayRenderer } from '@/core/renderer';
 import { BlobFileHandle, DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
-import { pegasus } from '@/core/speed-transition';
 import { isCockpit, type CockpitStyle } from '@/core/telemetry-style';
 import { isAndroid, isIOS, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
@@ -287,7 +287,7 @@ export const selectClip = async (clip: ClipItem) => {
     const previous = allClips()[clipPosition(clip.id) - 1];
     if (previous && clipDecoders.has(previous.id)) {
       linkBoosterClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
-      pegasus.linkClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
+      linkPegasusClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
     }
     clipDecoders.clear();
     restartSeiWorker();
