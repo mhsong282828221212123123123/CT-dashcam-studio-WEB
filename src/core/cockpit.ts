@@ -20,6 +20,7 @@ import type { RenderOptions } from './renderer';
 type Context = CanvasRenderingContext2D;
 type Frame = {
   shell: HTMLImageElement | HTMLCanvasElement;
+  yoke?: HTMLImageElement;
   emitters?: Record<'red' | 'green', HTMLCanvasElement>;
 };
 const frames = new Map<CockpitStyle, Frame>();
@@ -92,15 +93,22 @@ const pegasusFrame = (source: HTMLImageElement): Frame => {
   return { shell: shell.canvas, emitters: { red: red.canvas, green: green.canvas } };
 };
 
+const loadTexture = async (name: string) => {
+  const image = new Image();
+  image.src = import.meta.env.BASE_URL + 'models/cockpit-' + name + '.webp';
+  await image.decode();
+  return image;
+};
+
 export const prepareCockpit = (style: CockpitStyle) => {
   const pending = loading.get(style);
   if (pending) return pending;
-  const shell = new Image();
-  shell.src = import.meta.env.BASE_URL + 'models/cockpit-' + style + '.webp';
-  const ready = shell
-    .decode()
-    .then(() => {
-      frames.set(style, style === 'pegasus' ? pegasusFrame(shell) : { shell });
+  const ready = Promise.all([
+    loadTexture(style),
+    style === 'pegasus' ? loadTexture('pegasus-yoke') : undefined,
+  ])
+    .then(([shell, yoke]) => {
+      frames.set(style, yoke ? { ...pegasusFrame(shell), yoke } : { shell });
     })
     .catch((error: unknown) => {
       loading.delete(style);
@@ -274,6 +282,40 @@ const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion)
     }
     c.restore();
   }
+};
+
+// The 124 x 67 yoke sweeps a 71px radius between the speed bar and the bottom edge.
+const drawPegasusYoke = (c: Context, yoke: HTMLImageElement, angle: number, light: string) => {
+  c.save();
+  c.translate(836, 868);
+  // Fixed bearing and alignment marks sit behind the moving grips.
+  radial(c, 0, 0, 70, ['#101319', '#252b35', '#303742', '#07090d']);
+  const arc = (radius: number, start: number, end: number, width: number, color: string) => {
+    c.beginPath();
+    c.arc(0, 0, radius, start, end);
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke();
+  };
+  arc(67, 0, 2 * Math.PI, 2, '#474c53');
+  arc(63, -2.08, -1.062, 3, light);
+  arc(63, 1.062, 2.08, 2, '#69707b');
+  for (let i = -3; i <= 3; i++) {
+    c.save();
+    c.rotate(i * 0.15);
+    c.fillStyle = i === 0 ? light : '#828893';
+    c.fillRect(-1, -58, 2, i === 0 ? 7 : 3);
+    c.restore();
+  }
+  radial(c, 0, 0, 32, ['#020305', '#232731', '#080a0e']);
+  c.rotate((angle * Math.PI) / 180);
+  c.imageSmoothingEnabled = true;
+  c.imageSmoothingQuality = 'high';
+  c.shadowColor = '#000d';
+  c.shadowBlur = 4;
+  c.shadowOffsetY = 2;
+  c.drawImage(yoke, -62, -33.5, 124, 67);
+  c.restore();
 };
 
 const drawMap = (c: Context, style: CockpitStyle, telemetry: TelemetryData, visible: boolean) => {
@@ -499,28 +541,34 @@ export const drawCockpit = (
       text(c, time, 466, 816, 25, 142, white, true);
     }
     plate(c, [640, 722, 705, 680, 965, 680, 1031, 722, 966, 839, 707, 839], '#0e1016');
-    if (options.turn_signal) indicators(c, 836, 708, 32, 0.88, t, blink);
+    const lift = options.steering ? 34 : 0;
+    if (options.turn_signal) {
+      if (options.steering) indicators(c, 836, 734, 135, 0.95, t, blink);
+      else indicators(c, 836, 708, 32, 0.88, t, blink);
+    }
     if (options.speed) {
-      text(c, speed, 815, 766, 73, 205, white, true);
-      text(c, 'km/h', 931, 781, 19, 58, white, true);
+      text(
+        c,
+        speed,
+        options.steering ? 810 : 815,
+        766 - lift,
+        73,
+        options.steering ? 140 : 205,
+        white,
+        true,
+      );
+      text(c, 'km/h', options.steering ? 910 : 931, 781 - lift, 19, 58, white, true);
       for (let i = 0; i < 28; i++) {
         const q = (i / 27) * 2 - 1;
         c.save();
-        c.translate(836 + 130 * q, 823 - 24 * Math.abs(q) ** 5);
+        c.translate(836 + 130 * q, 823 - lift - 24 * Math.abs(q) ** 5);
         c.rotate(-0.68 * q ** 5);
         screen(c, -3.7, -6, 7.4, 11, 0.6, t.speed_kmh > (i * 200) / 28 ? light : '#353a40');
         c.restore();
       }
     }
-    screen(c, 778, 855, 116, 86, 7);
-    if (options.steering) {
-      drawSteeringWheel(c, 836, 903, t.steering_deg, 0.7, white);
-      c.beginPath();
-      c.arc(836, 903, 39, -2.32, -0.82);
-      c.strokeStyle = light;
-      c.lineWidth = 5;
-      c.stroke();
-    }
+    plate(c, [752, 881, 782, 853, 890, 853, 920, 881, 898, 941, 774, 941], '#090c11');
+    if (options.steering && frame?.yoke) drawPegasusYoke(c, frame.yoke, t.steering_deg, light);
     plate(c, [1146, 770, 1558, 770, 1599, 793, 1551, 842, 1115, 839], '#0c0f14');
     if (options.pedal) {
       text(c, 'ACC', 1189, 791, 15, 43, white, true);
