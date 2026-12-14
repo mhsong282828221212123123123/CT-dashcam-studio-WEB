@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "텔레메트리 표시 순서 기본 배치로 초기화",
   "hotkey_modal_title": "단축키 및 마우스 조작 안내",
   "http_warning": "HTTP 연결 환경에서는 브라우저 보안 제약으로 WebCodecs 내보내기가 제한될 수 있습니다 (HTTPS 연결 권장).",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "방향지시등",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "주행 모드",

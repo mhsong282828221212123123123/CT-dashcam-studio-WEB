@@ -724,7 +724,7 @@ export const drawCockpit = (
     }
     drawAxisEye(c, t.steering_deg, options.steering);
     screen(c, 793, 881, 87, 53, 10, '#18130e');
-    if (options.steering) drawSteeringWheel(c, 836, 907, t.steering_deg, 0.61, amber);
+    text(c, i18n.t('hud_axis_model'), 836, 907, 24, 75, amber);
     screen(c, 703, 884, 76, 40, 6, '#21170e');
     screen(c, 891, 884, 76, 40, 6, '#21170e');
     if (options.turn_signal) indicators(c, 835, 904, 94, 1, t, blink);

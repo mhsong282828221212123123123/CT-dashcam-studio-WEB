@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "Untere Leiste doppelklicken, um die Anordnung zurückzusetzen",
   "hotkey_modal_title": "Tastenkürzel und Maussteuerung",
   "http_warning": "Bei HTTP kann der Browser den WebCodecs-Export einschränken (HTTPS empfohlen).",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "Blinker",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "Fahrmodus",

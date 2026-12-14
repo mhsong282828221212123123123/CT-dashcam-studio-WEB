@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "下部バーをダブルクリックで既定配置に初期化",
   "hotkey_modal_title": "ショートカットおよびマウス操作案内",
   "http_warning": "HTTP環境ではブラウザのセキュリティ制限によりWebCodecsエクスポートが制限される場合があります（HTTPS推奨）。",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "方向指示器",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "運転モード",

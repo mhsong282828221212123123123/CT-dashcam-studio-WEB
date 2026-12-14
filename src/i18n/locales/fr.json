@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "Double-cliquer sur la barre inférieure pour rétablir l’ordre",
   "hotkey_modal_title": "Raccourcis clavier et commandes souris",
   "http_warning": "Sur HTTP, la sécurité du navigateur peut limiter l’exportation WebCodecs (HTTPS recommandé).",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "Clignotants",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "Mode de conduite",

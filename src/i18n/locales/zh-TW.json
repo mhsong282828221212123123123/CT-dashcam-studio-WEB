@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "按兩下底欄恢復預設數據顯示順序",
   "hotkey_modal_title": "快捷鍵與滑鼠操作指南",
   "http_warning": "在 HTTP 環境下由於瀏覽器安全策略限制，WebCodecs 匯出可能會受限（建議使用 HTTPS）。",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "方向燈",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "駕駛模式",

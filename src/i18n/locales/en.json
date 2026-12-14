@@ -130,6 +130,7 @@
   "hk_telemetry_reset": "Double click bottom bar to reset telemetry",
   "hotkey_modal_title": "Keyboard Shortcuts & Mouse Controls",
   "http_warning": "Due to browser security restrictions on HTTP, WebCodecs export might be limited (HTTPS recommended).",
+  "hud_axis_model": "MS-05",
   "hud_blinker": "Turn signals",
   "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "Drive mode",
