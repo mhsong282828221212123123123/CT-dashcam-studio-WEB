@@ -113,11 +113,10 @@ const makeParticles = () => {
     0.48,
   );
   spray(0.38, 0.54, (q) => [617 - 48 * q, 804 - 89 * q], 154, -1.96, 1.88, 278, 0.48);
-  const compactCount = particles.length;
   spray(0.57, 0.72, (q) => [23 - 20 * q, 638 - 207 * q], 110, -0.54, 1.62, 215, 0.34);
   spray(0.585, 0.73, (q) => [8 + q * 55, 735 - 34 * q], 50, -1.03, 1.7, 168, 0.29);
 
-  return { particles, compactCount };
+  return particles;
 };
 let cache: ReturnType<typeof makeParticles> | undefined;
 
@@ -129,14 +128,9 @@ const seams = [
   [0.704, 35, 711, 97, 57, -0.65],
 ];
 
-export const drawPegasusParticles = (
-  c: Context,
-  { light, progress: p }: PegasusMotion,
-  compact: boolean,
-) => {
+export const drawPegasusParticles = (c: Context, { light, progress: p }: PegasusMotion) => {
   if (!light || p <= 0 || p >= 1) return;
-  cache ??= makeParticles();
-  const { particles, compactCount } = cache;
+  const particles = (cache ??= makeParticles());
   const green = light === 'green',
     col = green ? '#43ff9a' : '#ff4159',
     hot = green ? '#bcffea' : '#ffe2e9',
@@ -148,8 +142,7 @@ export const drawPegasusParticles = (
       c.translate(1672, 0);
       c.scale(-1, 1);
     }
-    for (let i = 0; i < (compact ? 2 : seams.length); i++) {
-      const [t, x, y, w, h, rot] = seams[i];
+    for (const [t, x, y, w, h, rot] of seams) {
       const amp = smooth((p - t + 0.059) / 0.063) * (1 - smooth((p - t) / 0.225));
       if (!amp) continue;
       c.save();
@@ -164,8 +157,7 @@ export const drawPegasusParticles = (
     }
     c.restore();
   }
-  for (let i = 0; i < (compact ? compactCount : particles.length); i++) {
-    const b = particles[i];
+  for (const b of particles) {
     const u = (p - b.birth) / b.life;
     if (u <= 0 || u >= 1) continue;
     const t = 1 - (1 - u) ** 1.68,

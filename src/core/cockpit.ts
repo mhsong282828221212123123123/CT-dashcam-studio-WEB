@@ -339,13 +339,7 @@ const edgeSill = (c: Context) => {
   }
 };
 
-const armor = (
-  c: Context,
-  frame: Frame,
-  pose: ArmorPose,
-  motion: PegasusMotion,
-  compact: boolean,
-) => {
+const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion) => {
   const { shell, emitters } = frame;
   const glow = motion.light && emitters?.[motion.light];
   const region = (x: number, y: number, w: number, h: number, phase: number, active: boolean) => {
@@ -357,28 +351,26 @@ const armor = (
     c.drawImage(glow, x, y, w, h, x, y, w, h);
     c.restore();
   };
-  if (!compact) {
-    // Rotate the two rigid rails about their sockets, behind the stationary dash.
+  // Rotate the two rigid rails about their sockets, behind the stationary dash.
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, 1672, 644);
+  c.clip();
+  for (const side of [-1, 1]) {
+    const pivot = 836 + side * 726;
     c.save();
-    c.beginPath();
-    c.rect(0, 0, 1672, 644);
-    c.clip();
-    for (const side of [-1, 1]) {
-      const pivot = 836 + side * 726;
-      c.save();
-      // Anchor the rails at the outer edges without scaling the dashboard.
-      const edge = side < 0 ? 0 : 1672;
-      c.translate(edge, 644);
-      c.transform(0.58, 0, side * 0.043, 1, side * 20, 0);
-      c.translate(-edge, -644);
-      c.translate(pivot, 644);
-      c.rotate(side * 0.88 * (1 - pose.rail));
-      c.translate(-pivot, -644);
-      region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
-      c.restore();
-    }
+    // Anchor the rails at the outer edges without scaling the dashboard.
+    const edge = side < 0 ? 0 : 1672;
+    c.translate(edge, 644);
+    c.transform(0.58, 0, side * 0.043, 1, side * 20, 0);
+    c.translate(-edge, -644);
+    c.translate(pivot, 644);
+    c.rotate(side * 0.88 * (1 - pose.rail));
+    c.translate(-pivot, -644);
+    region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
     c.restore();
   }
+  c.restore();
   region(0, 644, 310, 297, 0.8, pose.rail > 0);
   region(310, 644, 1052, 198, 1.65, pose.center > 0);
   region(310, 842, 1052, 99, 1.65, pose.lower > 0);
@@ -469,21 +461,13 @@ const drawPegasusYoke = (c: Context, yoke: HTMLImageElement, angle: number, ligh
   c.restore();
 };
 
-const drawMap = (
-  c: Context,
-  style: CockpitStyle,
-  telemetry: TelemetryData,
-  visible: boolean,
-  compact: boolean,
-) => {
+const drawMap = (c: Context, style: CockpitStyle, telemetry: TelemetryData, visible: boolean) => {
   const [x, y, w, h] =
     style === 'federation'
       ? [131, 763, 196, 131]
       : style === 'axis'
         ? [147, 752, 216, 160]
-        : compact
-          ? [51, 752, 354, 141]
-          : [51, 727, 354, 166];
+        : [51, 727, 354, 166];
   c.save();
   if (style === 'pegasus')
     polygon(c, [52, 783, 107, y, 334, Math.max(y, 744), 405, 837, 353, 893, 99, 887]);
@@ -582,8 +566,8 @@ const dial = (c: Context, x: number, y: number, r: number) => {
 // The two four-camera layouts need a clear view all the way to the bottom of
 // the side feeds. Keep the original instrument sizes; only the center rises
 // above the camera boundary. Single-camera playback retains the full canopy.
-const clipCockpit = (c: Context, style: CockpitStyle) => {
-  const side = style === 'federation' ? 422 : style === 'axis' ? 572 : 468;
+const clipCockpit = (c: Context, style: Exclude<CockpitStyle, 'pegasus'>) => {
+  const side = style === 'federation' ? 422 : 572;
   const bevel = side + 62;
   polygon(c, [
     0,
@@ -653,18 +637,17 @@ export const drawCockpit = (
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
-  const compact = options.layout !== 'single';
-  // Release the panel mask before drawing particles above the compact HUD.
-  if (compact) c.save();
+  // Pegasus rails and opening effects frame the full composite in every layout.
+  const compact = style !== 'pegasus' && options.layout !== 'single';
   const side = compact ? clipCockpit(c, style) : 0;
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
-    if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion, compact);
+    if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion);
     else if (compact) compactShell(c, frame.shell, style);
     else c.drawImage(frame.shell, 0, 0);
   }
   if (compact) {
-    const trim = style === 'federation' ? '#394565' : style === 'axis' ? '#484431' : '#a6a6a6';
+    const trim = style === 'federation' ? '#394565' : '#484431';
     for (const x of [0, 1672 - side]) {
       c.fillStyle = '#0a0b0f';
       c.fillRect(x, 743, side, 8);
@@ -674,7 +657,7 @@ export const drawCockpit = (
       c.fillRect(x, 744, side, 1);
     }
   }
-  drawMap(c, style, t, options.map, compact);
+  drawMap(c, style, t, options.map);
   if (style === 'federation') {
     screen(c, 347, 782, 133, 41, 4, '#19130d');
     if (options.timestamp) {
@@ -824,11 +807,6 @@ export const drawCockpit = (
     if (pose?.badge && motion?.light) {
       c.save();
       c.beginPath();
-      if (compact) {
-        c.translate(836, 696);
-        c.scale(0.88, 0.84);
-        c.translate(-836, -674);
-      }
       c.rect(710, 620, 252, 54);
       c.clip();
       c.translate(0, 37 * (1 - pose.badge));
@@ -855,10 +833,9 @@ export const drawCockpit = (
     drawQRCode(c, 1552, 816, 106, { background: '#d5e0e6', text: '#090c15' });
     text(c, 'CT Dashcam Studio', 1605, 931, 10, 112, '#becad3');
   }
-  if (compact) c.restore();
   if (style === 'pegasus' && frame && motion) {
-    if (!compact) edgeSill(c);
-    drawPegasusParticles(c, motion, compact);
+    edgeSill(c);
+    drawPegasusParticles(c, motion);
   }
   c.restore();
 };

@@ -147,6 +147,7 @@ export class OverlayRenderer {
     scale = 1.0,
     bottomCrop = 0,
     correctDistortion = false,
+    labelInset = 0,
   ): void {
     ctx.save();
     ctx.beginPath();
@@ -205,7 +206,7 @@ export class OverlayRenderer {
 
     // Label Badge - matching PC version: bright yellow background with black bold text
     if (label) {
-      this.drawSlotBadge(ctx, x, y, label, scale);
+      this.drawSlotBadge(ctx, x + labelInset, y, label, scale);
     }
 
     ctx.restore();
@@ -586,6 +587,8 @@ export class OverlayRenderer {
         scale,
         rearCrop,
         options.rear_correction,
+        // Keep the rear label clear of the open left Pegasus rail.
+        hasBottomHud && options.telemetryStyle === 'pegasus' ? Math.round(36 * scale) : 0,
       );
       this.drawSubSlotCover(
         ctx,

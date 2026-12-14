@@ -194,7 +194,7 @@ describe.each(['federation', 'axis', 'pegasus'] as const)('%s clock', (style) =>
   });
 });
 
-it('emits repeatable mode-colored particles only while opening, without rails in compact views', () => {
+it('emits repeatable mode-colored particles only while opening', () => {
   const positions: number[][] = [];
   const colors = new Set<string>();
   const context = new Proxy(
@@ -206,10 +206,10 @@ it('emits repeatable mode-colored particles only while opening, without rails in
     },
     { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) },
   ) as unknown as CanvasRenderingContext2D;
-  const sample = (light: 'green' | 'red' | null, progress: number, compact = false) => {
+  const sample = (light: 'green' | 'red' | null, progress: number) => {
     positions.length = 0;
     colors.clear();
-    drawPegasusParticles(context, { light, progress, elapsed: progress }, compact);
+    drawPegasusParticles(context, { light, progress, elapsed: progress });
     return positions.slice();
   };
   expect(sample(null, 0.7)).toEqual([]);
@@ -218,9 +218,38 @@ it('emits repeatable mode-colored particles only while opening, without rails in
   const opening = sample('red', 0.7);
   expect(colors.has('#ff4159')).toBe(true);
   expect(opening).toContainEqual([10, 536]);
-  const compact = sample('green', 0.7, true);
+  const green = sample('green', 0.7);
   expect(colors.has('#43ff9a')).toBe(true);
-  expect(compact.length).toBeGreaterThan(0);
-  expect(compact).not.toContainEqual([10, 536]);
+  expect(green).toContainEqual([10, 536]);
   expect(sample('red', 0.7)).toEqual(opening);
+});
+
+it('keeps the Pegasus panel mask, map and badge identical across camera layouts', () => {
+  const trace = (layout: 'single' | 'front-focus' | 'quad') => {
+    const calls: unknown[][] = [];
+    const c = new Proxy(
+      { canvas: { width: 1672, height: 941 } },
+      {
+        get: (obj, key) =>
+          Reflect.get(obj, key) ??
+          ((...args: unknown[]) => {
+            calls.push([key, ...args]);
+          }),
+      },
+    ) as unknown as CanvasRenderingContext2D;
+    drawCockpit(
+      c,
+      'pegasus',
+      { ...DEFAULT_TELEMETRY, ap_mode: 'FSD ACTIVE', speed_kmh: 62 },
+      '2026-12-01 17:43:45',
+      52,
+      { ...DEFAULT_RENDER_OPTIONS, layout, qr: false, map: false },
+      false,
+      pegasusMotion(null, 52, 30, 'FSD ACTIVE'),
+    );
+    return calls;
+  };
+  const single = trace('single');
+  expect(trace('front-focus')).toEqual(single);
+  expect(trace('quad')).toEqual(single);
 });
