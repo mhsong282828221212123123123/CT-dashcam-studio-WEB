@@ -26,7 +26,7 @@ jobs:
       - name: Check out the reviewed editor source
         uses: actions/checkout@v4
         with:
-          ref: 283f32ce07d49fd23a39923dcec5b601dd1f5763
+          ref: 261a9063364b70e29e30945f9673117e0cb84647
           persist-credentials: false
 
       - name: Set up Node.js for the editor
