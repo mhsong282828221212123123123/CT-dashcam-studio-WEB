@@ -169,6 +169,7 @@ describe.each(['federation', 'axis', 'pegasus'] as const)('%s clock', (style) =>
       {
         canvas: { width: 1672, height: 941 },
         fillText,
+        createLinearGradient: () => ({ addColorStop: vi.fn() }),
         createRadialGradient: () => ({ addColorStop: vi.fn() }),
       },
       { get: (obj, key) => Reflect.get(obj, key) ?? vi.fn() },
@@ -228,7 +229,12 @@ it('keeps the Pegasus panel mask, map and badge identical across camera layouts'
   const trace = (layout: 'single' | 'front-focus' | 'quad') => {
     const calls: unknown[][] = [];
     const c = new Proxy(
-      { canvas: { width: 1672, height: 941 } },
+      {
+        canvas: { width: 1672, height: 941 },
+        createLinearGradient: () => ({
+          addColorStop: (position: number, color: string) => calls.push(['stop', position, color]),
+        }),
+      },
       {
         get: (obj, key) =>
           Reflect.get(obj, key) ??
@@ -250,6 +256,12 @@ it('keeps the Pegasus panel mask, map and badge identical across camera layouts'
     return calls;
   };
   const single = trace('single');
+  const tint = single.filter(([key]) => key === 'stop');
+  expect(tint.length).toBeGreaterThan(0);
+  for (const [, , color] of tint) {
+    expect(color).toMatch(/^#[0-9a-f]{8}$/i);
+    expect(String(color).slice(-2)).not.toBe('ff');
+  }
   expect(trace('front-focus')).toEqual(single);
   expect(trace('quad')).toEqual(single);
 });

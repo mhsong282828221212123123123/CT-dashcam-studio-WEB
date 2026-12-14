@@ -307,6 +307,61 @@ const drawAxisEye = (c: Context, angle: number, steering: boolean) => {
 
 type ArmorPose = ReturnType<typeof armorPose>;
 
+const drawAcrylicBadge = (c: Context, lift: number, light: string, green: boolean) => {
+  c.save();
+  c.beginPath();
+  c.rect(710, 620, 252, 54);
+  c.clip();
+  c.translate(0, 37 * (1 - lift));
+
+  const glass = c.createLinearGradient(0, 638, 0, 673);
+  glass.addColorStop(0, '#ecffff80');
+  glass.addColorStop(0.12, light + '33');
+  glass.addColorStop(0.48, '#06152160');
+  glass.addColorStop(0.9, '#05111b84');
+  glass.addColorStop(1, light + '70');
+  plate(c, [727, 673, 761, 638, 911, 638, 945, 673], glass);
+  c.strokeStyle = light;
+  c.lineWidth = 2;
+  c.stroke();
+  c.clip();
+
+  // Reflections on the top bevel and front face of the acrylic.
+  plate(c, [727, 673, 761, 638, 911, 638, 945, 673, 910, 640, 762, 640], '#f2ffffdc');
+  plate(c, [761, 640, 910, 640, 918, 649, 746, 656], '#edffff24');
+  plate(c, [792, 640, 813, 640, 789, 672, 768, 672], '#ffffff32');
+  plate(c, [818, 640, 822, 640, 798, 672, 794, 672], '#ffffff42');
+  plate(c, [732, 670, 940, 670, 943, 672, 729, 672], light + 'a8');
+
+  c.shadowColor = '#00101cff';
+  c.shadowBlur = 3;
+  c.shadowOffsetY = 1;
+  for (const side of [-1, 1]) {
+    c.save();
+    c.translate(836, 655);
+    c.scale(side, 1);
+    for (let i = 0; i < 3; i++) {
+      const x = 53 + i * 8;
+      plate(c, [x, -7, x + 4, -7, x + 14, 7, x + 10, 7], light);
+    }
+    c.restore();
+  }
+  c.textBaseline = 'middle';
+  c.textAlign = 'center';
+  c.font = 'italic 800 25px ' + TELEMETRY_FONT;
+  c.fillStyle = green ? '#baffdf' : '#ffc2c8';
+  const label = i18n.t('hud_destroy_mode');
+  c.strokeStyle = '#03101ca6';
+  c.lineWidth = 2;
+  c.strokeText(label, 836, 655, 96);
+  c.fillText(label, 836, 655, 96);
+  c.restore();
+};
+
+// Lower the outer shoulders while keeping the instruments below y=708 fixed.
+const shoulderDrop = 36;
+const socketY = 644 + shoulderDrop;
+
 // Cap the exposed sockets where the two narrower rails meet the dash.
 const edgeSill = (c: Context) => {
   const steel = c.createLinearGradient(0, 631, 0, 670);
@@ -319,6 +374,9 @@ const edgeSill = (c: Context) => {
       c.translate(1672, 0);
       c.scale(-1, 1);
     }
+    c.translate(0, socketY);
+    c.scale(1, 0.72);
+    c.translate(0, -644);
     plate(c, [0, 629, 44, 634, 68, 642, 110, 644, 126, 650, 102, 663, 0, 645], '#191a1f');
     plate(c, [0, 632, 44, 637, 69, 644, 109, 645, 124, 651, 100, 662, 0, 646], steel);
     plate(
@@ -354,27 +412,34 @@ const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion)
   // Rotate the two rigid rails about their sockets, behind the stationary dash.
   c.save();
   c.beginPath();
-  c.rect(0, 0, 1672, 644);
+  c.rect(0, 0, 1672, socketY);
   c.clip();
   for (const side of [-1, 1]) {
     const pivot = 836 + side * 726;
     c.save();
     // Anchor the rails at the outer edges without scaling the dashboard.
     const edge = side < 0 ? 0 : 1672;
-    c.translate(edge, 644);
-    c.transform(0.58, 0, side * 0.043, 1, side * 20, 0);
-    c.translate(-edge, -644);
-    c.translate(pivot, 644);
+    c.translate(edge, socketY);
+    // Extend the rails to the lowered sockets, retaining their tip height and width.
+    c.transform(0.58, 0, side * 0.043, 1 + shoulderDrop / 400, side * 20, 0);
+    c.translate(pivot - edge, 0);
     c.rotate(side * 0.88 * (1 - pose.rail));
     c.translate(-pivot, -644);
     region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
     c.restore();
   }
   c.restore();
-  region(0, 644, 310, 297, 0.8, pose.rail > 0);
-  region(310, 644, 1052, 198, 1.65, pose.center > 0);
-  region(310, 842, 1052, 99, 1.65, pose.lower > 0);
-  region(1362, 644, 310, 297, 0.8, pose.rail > 0);
+  for (const x of [0, 1332]) {
+    c.save();
+    c.translate(0, socketY);
+    c.scale(1, (708 - socketY) / 64);
+    c.translate(0, -644);
+    region(x, 644, 340, 64, 0.8, pose.rail > 0);
+    c.restore();
+    region(x, 708, 340, 233, 0.8, pose.rail > 0);
+  }
+  region(340, 644, 992, 198, 1.65, pose.center > 0);
+  region(340, 842, 992, 99, 1.65, pose.lower > 0);
   // Interlocking shutters slide away from the luminous core on both sides.
   for (const side of [-1, 1]) {
     c.save();
@@ -804,29 +869,7 @@ export const drawCockpit = (
       c.stroke();
       text(c, mode, (1379 + right) / 2, 803, 28, right - 1391, light, true);
     }
-    if (pose?.badge && motion?.light) {
-      c.save();
-      c.beginPath();
-      c.rect(710, 620, 252, 54);
-      c.clip();
-      c.translate(0, 37 * (1 - pose.badge));
-      plate(c, [727, 673, 761, 638, 911, 638, 945, 673], green ? '#071b13' : '#1a0b12');
-      c.strokeStyle = light;
-      c.lineWidth = 2;
-      c.stroke();
-      for (const side of [-1, 1]) {
-        c.save();
-        c.translate(836, 655);
-        c.scale(side, 1);
-        for (let i = 0; i < 3; i++) {
-          const x = 53 + i * 8;
-          plate(c, [x, -7, x + 4, -7, x + 14, 7, x + 10, 7], light);
-        }
-        c.restore();
-      }
-      text(c, i18n.t('hud_destroy_mode'), 836, 655, 25, 96, green ? '#abffda' : '#ffb4bb', true);
-      c.restore();
-    }
+    if (pose?.badge && motion?.light) drawAcrylicBadge(c, pose.badge, light, green);
   }
   if (options.qr) {
     screen(c, 1546, 811, 118, 128, 7, '#0a1019');
