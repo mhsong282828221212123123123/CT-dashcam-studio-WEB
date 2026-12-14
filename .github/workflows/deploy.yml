@@ -26,7 +26,7 @@ jobs:
       - name: Check out the reviewed editor source
         uses: actions/checkout@v4
         with:
-          ref: 0799f2e335731d683dadcca283e6194dee910998
+          ref: 0140a4b6380c3ac9ebec6c17372611f013880366
           persist-credentials: false
 
       - name: Set up Node.js for the editor
@@ -45,13 +45,20 @@ jobs:
       - name: Build the editor for the production root
         env:
           VITE_BASE_PATH: /CT-dashcam-studio-WEB/
+          VITE_DEPLOYMENT_VERSION: ${{ github.run_number }}
         run: |
+          # Dev also rebuilds the production root. Keep its published release number.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            VITE_DEPLOYMENT_VERSION=$(curl -fsS --max-time 10 \
+              "https://mhsong282828221212123123123.github.io/CT-dashcam-studio-WEB/deployment.json?run=$GITHUB_RUN_ID" \
+              | jq -er '.version | select(type == "number" and . > 0)' || echo 0)
+          fi
           pnpm build
           node --input-type=module <<'JS'
           import { execFileSync } from 'node:child_process';
           import { writeFileSync } from 'node:fs';
           const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-          const info = { channel: 'production', branch: 'main', commit };
+          const info = { channel: 'production', branch: 'main', commit, version: Number(process.env.VITE_DEPLOYMENT_VERSION) };
           writeFileSync('dist/deployment.json', JSON.stringify(info, null, 2) + '\n');
           JS
 
@@ -166,3 +173,15 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Register the deployed production version
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          VERSION_KEY: ${{ secrets.CT_DASHCAM_VERSION_KEY }}
+        run: |
+          curl --fail-with-body --silent --show-error --retry 3 --max-time 10 \
+            --header "Authorization: Bearer $VERSION_KEY" \
+            --header "Content-Type: application/json" \
+            --data "{\"version\":$GITHUB_RUN_NUMBER}" \
+            https://ct-dashcam-version.ddno2898.workers.dev/version
