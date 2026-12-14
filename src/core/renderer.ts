@@ -1,5 +1,5 @@
 // Ported & precisely matched to core/renderer.py (OverlayRenderer) using Canvas 2D
-import { drawCockpit } from './cockpit';
+import { drawCockpit, FEDERATION_PILLAR_FRACTION } from './cockpit';
 import { boosterMotion } from './formula-boost';
 import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
@@ -641,6 +641,9 @@ export class OverlayRenderer {
         scale,
         key === 'back' ? rearCrop : 0,
         key === 'back' && options.rear_correction,
+        hasBottomHud && options.telemetryStyle === 'federation'
+          ? Math.ceil(outW * FEDERATION_PILLAR_FRACTION)
+          : 0,
       );
     } else {
       // front-focus

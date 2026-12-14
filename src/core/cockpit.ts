@@ -22,6 +22,7 @@ type Context = CanvasRenderingContext2D;
 type Frame = {
   shell: HTMLImageElement | HTMLCanvasElement;
   yoke?: HTMLImageElement;
+  pillar?: HTMLCanvasElement;
   vents?: { clock: HTMLCanvasElement; pedals: HTMLCanvasElement };
   emitters?: Record<'red' | 'green', HTMLCanvasElement>;
 };
@@ -102,6 +103,47 @@ const loadTexture = async (name: string) => {
   return image;
 };
 
+const pillarWidth = 84;
+const pillarHeight = 606;
+export const FEDERATION_PILLAR_FRACTION = pillarWidth / 1672;
+
+// Reuse the shell's painted panels and fasteners on both vertical monitor edges.
+// Sample the angled pieces once, leaving the dashboard texture untouched.
+const federationPillar = (shell: HTMLImageElement) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = pillarWidth;
+  canvas.height = pillarHeight;
+  const c = canvas.getContext('2d')!;
+  const strip = (
+    from: number,
+    to: number,
+    top: number,
+    bottom: number,
+    skew: number,
+    offset: number,
+  ) => {
+    c.save();
+    c.translate(offset, top);
+    c.transform(1, 0, skew, (bottom - top) / (to - from), 0, 0);
+    c.drawImage(shell, 0, from, 148, to - from, 0, 0, 148, to - from);
+    c.restore();
+  };
+
+  // Recessed metal surround, then the ceramic panels.
+  strip(0, 130, 0, pillarHeight, 0.32, -45);
+  strip(510, 600, 90, 0, -0.25, -21.75);
+  strip(423, 510, 305, 90, -0.25, 0);
+  strip(423, 510, 305, 495, -0.25, 0);
+  strip(510, 621, 495, pillarHeight, -0.25, -21.75);
+
+  // Red inset from the center of the original column.
+  c.beginPath();
+  c.rect(42, 288, 15, 34);
+  c.clip();
+  strip(315, 349, 288, 322, -0.25, 27);
+  return canvas;
+};
+
 export const prepareCockpit = (style: CockpitStyle) => {
   const pending = loading.get(style);
   if (pending) return pending;
@@ -112,7 +154,7 @@ export const prepareCockpit = (style: CockpitStyle) => {
     .then(([shell, yoke]) => {
       if (yoke) frames.set(style, { ...pegasusFrame(shell), yoke });
       else if (style === 'axis') frames.set(style, { shell, vents: axisVents(shell) });
-      else frames.set(style, { shell });
+      else frames.set(style, { shell, pillar: federationPillar(shell) });
     })
     .catch((error: unknown) => {
       loading.delete(style);
@@ -628,7 +670,7 @@ const dial = (c: Context, x: number, y: number, r: number) => {
   }
 };
 
-// Keep the sides below the video boundary in every layout. Only the center rises above it.
+// Keep the sides below the video boundary when the camera feeds share the frame.
 const clipCockpit = (c: Context, style: Exclude<CockpitStyle, 'pegasus'>) => {
   const side = style === 'federation' ? 422 : 572;
   const bevel = side + 62;
@@ -700,13 +742,30 @@ export const drawCockpit = (
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
-  const compact = style !== 'pegasus';
+  const compact = style !== 'pegasus' && options.layout !== 'single';
   const side = compact ? clipCockpit(c, style) : 0;
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
     if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion);
     else if (compact) compactShell(c, frame.shell, style);
-    else c.drawImage(frame.shell, 0, 0);
+    else if (frame.pillar) {
+      c.drawImage(frame.pillar, 0, 0);
+      c.save();
+      c.translate(1672, 0);
+      c.scale(-1, 1);
+      c.drawImage(frame.pillar, 0, 0);
+      c.restore();
+      // Keep the different left and right sockets aligned with the original dashboard.
+      for (const side of [-1, 1]) {
+        const x = side < 0 ? 0 : 1492;
+        c.save();
+        c.translate(48 * side, pillarHeight - 1);
+        c.transform(1, 0, -2 * side, 39 / 24, 0, 0);
+        c.drawImage(frame.shell, x, 620, 180, 24, x, 0, 180, 24);
+        c.restore();
+      }
+      c.drawImage(frame.shell, 0, 644, 1672, 297, 0, 644, 1672, 297);
+    } else c.drawImage(frame.shell, 0, 0);
   }
   if (compact) {
     const trim = style === 'federation' ? '#394565' : '#484431';

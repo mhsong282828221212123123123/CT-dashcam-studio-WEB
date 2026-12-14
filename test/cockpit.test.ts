@@ -226,36 +226,44 @@ it('emits repeatable mode-colored particles only while opening', () => {
 });
 
 describe.each(['federation', 'axis'] as const)('%s cockpit mask', (style) => {
-  it.each(['single', 'front-focus', 'quad'] as const)('keeps both sides clear in %s', (layout) => {
-    const moveTo = vi.fn();
-    const lineTo = vi.fn();
-    const clipMask = vi.fn();
-    const context = new Proxy(
-      {
-        canvas: { width: 1672, height: 941 },
-        moveTo,
-        lineTo,
-        clip: clipMask,
-        createRadialGradient: () => ({ addColorStop: vi.fn() }),
-      },
-      { get: (obj, key) => Reflect.get(obj, key) ?? vi.fn() },
-    ) as unknown as CanvasRenderingContext2D;
-    drawCockpit(
-      context,
-      style,
-      DEFAULT_TELEMETRY,
-      '2026-12-01 17:43:45',
-      0,
-      { ...DEFAULT_RENDER_OPTIONS, layout, qr: false, map: false },
-      false,
-    );
-    const side = style === 'federation' ? 422 : 572;
-    expect(moveTo).toHaveBeenNthCalledWith(1, 0, 743);
-    expect(lineTo).toHaveBeenCalledWith(side, 743);
-    expect(lineTo).toHaveBeenCalledWith(1672 - side, 743);
-    expect(lineTo).toHaveBeenCalledWith(1672, 743);
-    expect(clipMask).toHaveBeenCalled();
-  });
+  it.each(['single', 'front-focus', 'quad'] as const)(
+    'only masks the sides in multi-camera layouts (%s)',
+    (layout) => {
+      const moveTo = vi.fn();
+      const lineTo = vi.fn();
+      const clipMask = vi.fn();
+      const context = new Proxy(
+        {
+          canvas: { width: 1672, height: 941 },
+          moveTo,
+          lineTo,
+          clip: clipMask,
+          createRadialGradient: () => ({ addColorStop: vi.fn() }),
+        },
+        { get: (obj, key) => Reflect.get(obj, key) ?? vi.fn() },
+      ) as unknown as CanvasRenderingContext2D;
+      drawCockpit(
+        context,
+        style,
+        DEFAULT_TELEMETRY,
+        '2026-12-01 17:43:45',
+        0,
+        { ...DEFAULT_RENDER_OPTIONS, layout, qr: false, map: false },
+        false,
+      );
+      if (layout === 'single') {
+        expect(moveTo).not.toHaveBeenCalledWith(0, 743);
+        expect(lineTo).not.toHaveBeenCalledWith(1672, 743);
+        return;
+      }
+      const side = style === 'federation' ? 422 : 572;
+      expect(moveTo).toHaveBeenNthCalledWith(1, 0, 743);
+      expect(lineTo).toHaveBeenCalledWith(side, 743);
+      expect(lineTo).toHaveBeenCalledWith(1672 - side, 743);
+      expect(lineTo).toHaveBeenCalledWith(1672, 743);
+      expect(clipMask).toHaveBeenCalled();
+    },
+  );
 });
 
 it('keeps the Pegasus panel mask, map and badge identical across camera layouts', () => {
