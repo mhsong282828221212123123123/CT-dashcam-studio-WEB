@@ -8,6 +8,7 @@ import {
   TELEMETRY_FONT,
   timestampParts,
 } from '../telemetry-style';
+import { drawCurvedMap } from './curved-map';
 import { motionKey, type LoadedMod } from './package';
 
 import type { ClipItem } from '../clip-scanner';
@@ -132,7 +133,13 @@ const paint = (
     case 'map': {
       const x = -e.width / 2,
         y = -e.height / 2;
-      OpenStreetMapTileLoader.drawMinimap(c, x, y, e.width, e.height, t.lat, t.lon, t.heading);
+      if (
+        !e.curvature ||
+        !(t.lat || t.lon) ||
+        !drawCurvedMap(c, e.width, e.height, t, e.curvature)
+      ) {
+        OpenStreetMapTileLoader.drawMinimap(c, x, y, e.width, e.height, t.lat, t.lon, t.heading);
+      }
       if (t.lat || t.lon) {
         c.fillStyle = '#000c';
         c.fillRect(x, -y - 21, e.width, 21);

@@ -121,3 +121,14 @@ it('flags zero opacity animation and degree clamps without rejecting the package
     limited: ['needle · 93.3 km/h · 135° / 240° / 240°'],
   });
 });
+it('accepts optional map curvature only within the unit interval', () => {
+  const parse = (curvature?: number) =>
+    validateSpec({
+      ...template,
+      layout: {
+        elements: [{ id: 'gps', type: 'map', x: 200, y: 200, width: 290, height: 152, curvature }],
+      },
+    });
+  for (const n of [undefined, 0, 0.9, 1]) expect(() => parse(n)).not.toThrow();
+  for (const n of [-0.1, 1.1]) expect(() => parse(n)).toThrow();
+});

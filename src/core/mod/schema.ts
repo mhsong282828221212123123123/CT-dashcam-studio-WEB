@@ -119,7 +119,7 @@ const element = z.discriminatedUnion('type', [
     needle: z.boolean().default(false),
   }),
   z.strictObject({ ...common, type: z.literal('wheel'), diameter: size }),
-  z.strictObject({ ...common, type: z.literal('map'), ...box }),
+  z.strictObject({ ...common, type: z.literal('map'), ...box, curvature: unit.optional() }),
   z.strictObject({
     ...common,
     type: z.literal('image'),

@@ -80,7 +80,7 @@ offset   = c − a × multiply
 | `bar` | 숫자 `bind`, `width`, `height`. `segments`는 정수 1~64, 기본 1. 입력 비율에 따라 왼쪽부터 채운다. |
 | `arc` | 숫자 `bind`, `radius`, `thickness`. `start`와 `end`는 각도이며 기본 135와 405. 0°는 오른쪽이다. `needle`의 기본값 false는 진행 호를, true는 중심에서 현재 각도까지의 선을 그린다. 두 경우 모두 배경 호가 그려진다. |
 | `wheel` | `diameter`. 편집기 내장 그래픽에 조향각을 자동 적용한다. |
-| `map` | `width`, `height`. 최대 1개. 편집기가 GPS, 방향, OpenStreetMap 타일 및 출처 표시를 처리한다. GPS가 없으면 상태 문구가 표시된다. |
+| `map` | `width`, `height`. 선택 속성 `curvature`는 지도 곡률(0~1, 기본 0)이며 출처 문구에는 적용되지 않는다. 최대 1개. 편집기가 GPS, 방향, OpenStreetMap 타일 및 출처 표시를 처리한다. GPS가 없으면 상태 문구가 표시된다. |
 
 `bar`와 `arc`의 자체 `min`, `max`는 **입력 범위**다. 기본값은 0과 100이며 min < max여야 한다. 진행 비율은 `clamp((입력 − min) / (max − min), 0, 1)`이다. 배경색 `track`의 기본값은 `#293343`이다.
 
