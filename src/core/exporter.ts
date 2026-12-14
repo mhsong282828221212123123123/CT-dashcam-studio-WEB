@@ -34,6 +34,26 @@ const fastYield = (): Promise<void> => {
   });
 };
 
+// Each queued canvas snapshot can retain a full-resolution frame until the encoder accepts it.
+const MAX_QUEUED_FRAMES = 4;
+
+const waitForEncoder = async (encoder: VideoEncoder, signal: AbortSignal) => {
+  const deadline = performance.now() + 30_000;
+  while (encoder.encodeQueueSize > 1 && encoder.state === 'configured') {
+    signal.throwIfAborted();
+    if (performance.now() >= deadline) throw new Error(i18n.t('error_export_finalize_timeout'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+const encodeFrame = (encoder: VideoEncoder, frame: VideoFrame, keyFrame: boolean) => {
+  try {
+    encoder.encode(frame, { keyFrame });
+  } finally {
+    frame.close();
+  }
+};
+
 export interface ExportClipSegment {
   clip: ClipItem;
   startSec: number;
@@ -361,7 +381,7 @@ export class WebCodecsExporter {
 
     while (!this.isCancelled) {
       // 브라우저 백그라운드 정책 등으로 일시정지되었을 경우 안전 재개 (백프레셔 상태가 아닐 때)
-      if (masterVideo.paused && videoEncoder.encodeQueueSize <= 4) {
+      if (masterVideo.paused && videoEncoder.encodeQueueSize < MAX_QUEUED_FRAMES) {
         for (const v of activeVideos) {
           if (v.paused) v.play().catch(() => {});
         }
@@ -509,8 +529,7 @@ export class WebCodecsExporter {
           duration: durationMicros,
         });
 
-        videoEncoder.encode(frame, { keyFrame: isKeyFrame });
-        frame.close();
+        encodeFrame(videoEncoder, frame, isKeyFrame);
 
         onFrameEncoded();
 
@@ -521,8 +540,8 @@ export class WebCodecsExporter {
         const progressPct = Math.min(99, Math.round((overallElapsedSec / totalSourceSec) * 100));
         config.onProgress(progressPct, segIdx + 1, config.segments.length);
 
-        // 9. 조건부 백프레셔: 하드웨어 인코더 큐가 4 초과일 때만 일시적으로 pause 후 큐가 1 이하로 빠지면 재생 재개
-        if (videoEncoder.encodeQueueSize > 4 && !this.isCancelled) {
+        // 9. 조건부 백프레셔: 하드웨어 인코더 큐가 한도에 도달하면 일시적으로 pause 후 큐가 1 이하로 빠지면 재생 재개
+        if (videoEncoder.encodeQueueSize >= MAX_QUEUED_FRAMES && !this.isCancelled) {
           for (const v of activeVideos) {
             if (!v.paused) {
               try {
@@ -530,9 +549,7 @@ export class WebCodecsExporter {
               } catch {}
             }
           }
-          while (videoEncoder.encodeQueueSize > 1 && !this.isCancelled) {
-            await new Promise((r) => setTimeout(r, 10));
-          }
+          await waitForEncoder(videoEncoder, config.signal);
           if (!this.isCancelled) {
             for (const v of activeVideos) {
               v.play().catch(() => {});
@@ -740,6 +757,12 @@ export class WebCodecsExporter {
             let isFirstSegmentFrame = true;
 
             while (currentSourceSec < segment.endSec - 1e-9 && !this.isCancelled) {
+              if (videoEncoder.encodeQueueSize >= MAX_QUEUED_FRAMES) {
+                await waitForEncoder(videoEncoder, config.signal);
+              }
+              if (encoding.error)
+                throw new Error(i18n.t('error_encoder', { 0: encoding.error.message }));
+              config.signal.throwIfAborted();
               if (isFirstSegmentFrame) {
                 // Frame #0 is already pre-seeked and pixel-verified by warmupSegmentVideos
                 isFirstSegmentFrame = false;
@@ -829,8 +852,7 @@ export class WebCodecsExporter {
 
               const keyIntervalFrames = Math.max(1, Math.round(config.targetFps * 4));
               const keyFrame = outputFrameCount === 0 || outputFrameCount % keyIntervalFrames === 0;
-              videoEncoder.encode(videoFrame, { keyFrame });
-              videoFrame.close();
+              encodeFrame(videoEncoder, videoFrame, keyFrame);
 
               outputFrameCount++;
               currentSourceSec += frameStepSec;
@@ -965,6 +987,8 @@ export class WebCodecsExporter {
       }
       return new Blob([buffer], { type: 'video/mp4' });
     } finally {
+      exportCanvas.width = 0;
+      exportCanvas.height = 0;
       if (videoEncoder && videoEncoder.state !== 'closed') {
         videoEncoder.close();
       }
