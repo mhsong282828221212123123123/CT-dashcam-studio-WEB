@@ -1,8 +1,8 @@
 import { Show } from '@jellybrick/react-solid-flow';
-import { lazy } from 'react';
 
 import { ClipsPanel } from '@/components/organisms/clips-panel';
 import { ConsentNotice } from '@/components/organisms/consent-notice';
+import { ExportPanel } from '@/components/organisms/export-panel';
 import { ExportProgressDialog } from '@/components/organisms/export-progress-dialog';
 import { HiddenVideoPool } from '@/components/organisms/hidden-video-pool';
 import { HotkeyDialog } from '@/components/organisms/hotkey-dialog';
@@ -13,9 +13,11 @@ import { LoadProgressOverlay } from '@/components/organisms/load-progress-overla
 import { LongExportDialog } from '@/components/organisms/long-export-dialog';
 import { MobileTabBar } from '@/components/organisms/mobile-tab-bar';
 import { NavRail } from '@/components/organisms/nav-rail';
+import { OverlaysPanel } from '@/components/organisms/overlays-panel';
 import { PlayerHeader } from '@/components/organisms/player-header';
 import { PlayerViewport } from '@/components/organisms/player-viewport';
 import { SectionBoundary } from '@/components/organisms/section-boundary';
+import { SettingsPanel } from '@/components/organisms/settings-panel';
 import { TierDialog } from '@/components/organisms/tier-dialog';
 import { TimelineDeck } from '@/components/organisms/timeline-deck';
 import { TutorialDialog } from '@/components/organisms/tutorial-dialog';
@@ -26,28 +28,13 @@ import { useShortcuts } from '@/hooks/use-shortcuts';
 import { isMobileDevice } from '@/lib/platform';
 import { useStudio } from '@/studio/store';
 
-const OverlaysPanel = lazy(() =>
-  import('@/components/organisms/overlays-panel').then((module) => ({
-    default: module.OverlaysPanel,
-  })),
-);
-const ExportPanel = lazy(() =>
-  import('@/components/organisms/export-panel').then((module) => ({
-    default: module.ExportPanel,
-  })),
-);
-const SettingsPanel = lazy(() =>
-  import('@/components/organisms/settings-panel').then((module) => ({
-    default: module.SettingsPanel,
-  })),
-);
-
 export const StudioPage = () => {
   const mode = useLayoutMode();
   const panelTab = useStudio((state) => state.panelTab);
   const desktop = mode === 'desktop';
   useShortcuts();
 
+  // Keep panels in the initial build so open tabs never request retired chunks.
   const panels = {
     clips: <ClipsPanel />,
     overlays: (

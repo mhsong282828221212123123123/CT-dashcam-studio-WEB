@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 
 import { getClipFile } from '@/core/clip-scanner';
 import { RESOLUTIONS } from '@/core/constants';
+import { WebCodecsExporter } from '@/core/exporter';
 import { i18n } from '@/i18n';
 import { isAndroid, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
@@ -17,16 +18,11 @@ import {
 import { buildTargetClipChain } from './range';
 import { getStudio, setStudio, type StudioState } from './store';
 
-import type { WebCodecsExporter } from '@/core/exporter';
 import type { TFunction } from 'i18next';
 
-let exporter: WebCodecsExporter | null = null;
+// A deployment can remove the previous build's lazy chunks mid-session.
+const exporter = new WebCodecsExporter();
 let exportController: AbortController | null = null;
-
-const loadExporter = async () => {
-  const { WebCodecsExporter } = await import('@/core/exporter');
-  return (exporter ??= new WebCodecsExporter());
-};
 
 export const EXPORT_SPEEDS = [0.5, 1, 1.5, 2, 4] as const;
 
@@ -155,9 +151,7 @@ export const startExport = async ({ confirmed = false } = {}) => {
   let wakeLock: WakeLockSentinel | undefined;
   try {
     wakeLock = await requestWakeLock();
-    const blob = await (
-      await loadExporter()
-    ).exportMultiClip({
+    const blob = await exporter.exportMultiClip({
       segments,
       getClipDecoder: async (clip) => getClipDecoder(clip, await getClipFile(clip, 'front')),
       sourceFps: SOURCE_FPS,

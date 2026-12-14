@@ -1,5 +1,5 @@
 import { For, Show } from '@jellybrick/react-solid-flow';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/atoms/button';
@@ -20,6 +20,8 @@ import {
 } from '@/lib/tutorial';
 import { cn } from '@/lib/utils';
 import { openDialog, useStudio } from '@/studio/store';
+
+import { SectionBoundary } from './section-boundary';
 
 const TutorialDemo = lazy(() =>
   import('./tutorial-demo').then((module) => ({ default: module.TutorialDemo })),
@@ -65,11 +67,11 @@ const TutorialBody = () => {
           </For>
         </ToggleGroup>
         <div className="grid items-center gap-8 sm:grid-cols-[1.1fr_1fr]">
-          <Suspense fallback={<div className="aspect-[16/10] w-full" />}>
+          <SectionBoundary pending={<div className="aspect-[16/10] w-full" />}>
             <Swap id={`${platform}-${step}-${replay}`}>
               <TutorialDemo platform={platform} step={step} />
             </Swap>
-          </Suspense>
+          </SectionBoundary>
           <div className="flex flex-col gap-5">
             <ol className="flex flex-col gap-1">
               <For each={TUTORIAL_STEPS}>
