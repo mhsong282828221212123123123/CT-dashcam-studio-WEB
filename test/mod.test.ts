@@ -4,6 +4,7 @@ import { strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
+import { inspectMod } from '../src/core/mod/inspect';
 import { loadMod, packMod, unpackMod } from '../src/core/mod/package';
 import { drawMod, interpolate } from '../src/core/mod/render';
 import { modSchema, validateSpec } from '../src/core/mod/schema';
@@ -21,6 +22,11 @@ const template = {
 
 it('ships the same schema and examples as the runtime', () => {
   const kit = unzipSync(readFileSync(root + 'Creator-Kit.zip'));
+  for (const name of ['CT-MOD-AI-GUIDE.md', 'Retro.ctmod']) {
+    expect(Buffer.from(kit[name]).equals(readFileSync(root + name))).toBe(true);
+  }
+  expect(Buffer.from(kit['check.py']).equals(readFileSync('scripts/mod-sdk/check.py'))).toBe(true);
+  expect(inspectMod(unpackMod(kit['Retro.ctmod']).spec)).toEqual({ hidden: [], limited: [] });
   expect(JSON.parse(new TextDecoder().decode(kit['ctmod.schema.json']))).toEqual(
     z.toJSONSchema(modSchema, { io: 'input', reused: 'ref' }),
   );
@@ -89,4 +95,29 @@ it('ships Atomic with the map behind its glass and live pedal and steering gauge
       true,
     );
   }
+});
+
+it('flags zero opacity animation and degree clamps without rejecting the package', () => {
+  const spec = validateSpec({
+    ...template,
+    layout: {
+      elements: [
+        {
+          ...template.layout.elements[0],
+          id: 'needle',
+          rotation: { bind: 'speed_kmh', multiply: 1.125, offset: 135, min: 0, max: 240 },
+        },
+        {
+          ...template.layout.elements[0],
+          id: 'lamp',
+          opacity: 0,
+          animation: { trigger: 'assisted', property: 'opacity', durationMs: 250, values: [0, 1] },
+        },
+      ],
+    },
+  });
+  expect(inspectMod(spec)).toEqual({
+    hidden: ['lamp'],
+    limited: ['needle · 93.3 km/h · 135° / 240° / 240°'],
+  });
 });

@@ -12,6 +12,8 @@ import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
 import { listMods, readMod, updateMod, type InstalledMod } from '@/studio/mods';
 import { useStudio } from '@/studio/store';
 
+import { ModInspection } from './mod-inspection';
+
 const sdk = import.meta.env.BASE_URL + 'mod-sdk/v1/';
 const sample = 'Aurora.ctmod';
 const demo = new RealTeslaSEIDecoder();
@@ -37,6 +39,7 @@ const Preview = ({ mod }: { mod: LoadedMod }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [layout, setLayout] = useState<RenderOptions['layout']>('front-focus');
   const [full, setFull] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [manual, setManual] = useState(false);
   const [sampleData, setSampleData] = useState({
     ...DEFAULT_TELEMETRY,
@@ -106,6 +109,14 @@ const Preview = ({ mod }: { mod: LoadedMod }) => {
           {t('mod_zoom')}
         </Button>
       </div>
+      <details className="text-body" onToggle={(e) => setChecking(e.currentTarget.open)}>
+        <summary data-qa-open="" className="cursor-pointer font-semibold">
+          {t('mod_qa_title')}
+        </summary>
+        <Show when={checking}>
+          <ModInspection mod={mod} layout={layout} full={full} />
+        </Show>
+      </details>
       <details onToggle={(e) => setManual(e.currentTarget.open)} className="text-body">
         <summary className="cursor-pointer">{t('mod_simulate')}</summary>
         <div className="grid gap-2 pt-3">
@@ -225,11 +236,11 @@ const ManagerBody = ({ close }: { close: () => void }) => {
       setCandidate(mod);
       setImported(fresh);
     });
-  const example = () =>
+  const example = (filename: string) =>
     inspect(async () => {
-      const response = await fetch(sdk + sample);
+      const response = await fetch(sdk + filename);
       if (!response.ok) throw new Error(response.statusText);
-      return loadMod(new File([await response.blob()], sample));
+      return loadMod(new File([await response.blob()], filename));
     });
   const selected = items.find((item) => item.id === candidate?.spec.manifest.id);
   const save = () =>
@@ -294,6 +305,9 @@ const ManagerBody = ({ close }: { close: () => void }) => {
           <li>{t('mod_help_load', { 0: '{', 1: '}' })}</li>
           <li>{t('mod_help_apply')}</li>
         </ol>
+        <p className="mt-3">
+          {t('mod_qa_title')} · {t('mod_qa_tip')}
+        </p>
         <p className="mt-3 text-muted-foreground">{t('mod_help_backup')}</p>
       </details>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
@@ -322,8 +336,11 @@ const ManagerBody = ({ close }: { close: () => void }) => {
             <FileUp />
             {t('mod_import')}
           </Button>
-          <Button size="sm" variant="tonal" onClick={example}>
+          <Button size="sm" variant="tonal" onClick={() => example(sample)}>
             {t('mod_demo')}
+          </Button>
+          <Button size="sm" variant="tonal" onClick={() => example('Retro.ctmod')}>
+            {t('mod_retro')}
           </Button>
           <span className="text-body text-muted-foreground">.ctmod / .json</span>
           <a className="text-body text-primary underline" href={sdk + sample} download>
