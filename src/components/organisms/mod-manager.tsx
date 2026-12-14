@@ -190,6 +190,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
   const [items, setItems] = useState<InstalledMod[]>([]);
   const [candidate, setCandidate] = useState(active);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [imported, setImported] = useState(false);
   const [source, setSource] = useState('');
@@ -250,17 +251,50 @@ const ManagerBody = ({ close }: { close: () => void }) => {
       <DialogHeader>
         <DialogTitle>{t('mod_title')}</DialogTitle>
       </DialogHeader>
-      <div className="flex flex-wrap items-center gap-3 text-body">
-        <a className="text-primary underline" href={sdk + 'CT-MOD-AI-GUIDE.md'} download>
-          {t('mod_guide')}
-        </a>
-        <a className="text-primary underline" href={sdk + 'Creator-Kit.zip'} download>
-          {t('mod_kit')}
-        </a>
-        <a className="text-primary underline" href={sdk + sample} download>
-          {t('mod_example')}
-        </a>
-      </div>
+      <p className="text-body text-muted-foreground">{t('mod_help_intro')}</p>
+      <details className="rounded-lg bg-muted p-3 text-body">
+        <summary className="cursor-pointer font-semibold">{t('mod_help_title')}</summary>
+        <ol className="mt-3 list-decimal space-y-3 pl-5 leading-relaxed">
+          <li>
+            {t('mod_help_attach')}
+            <div className="flex flex-wrap items-center gap-3 text-body">
+              <a className="text-primary underline" href={sdk + 'CT-MOD-AI-GUIDE.md'} download>
+                {t('mod_guide')}
+              </a>
+              <a className="text-primary underline" href={sdk + 'Creator-Kit.zip'} download>
+                {t('mod_kit')}
+              </a>
+            </div>
+          </li>
+          <li>
+            {t('mod_help_ask')}
+            <blockquote className="my-2 select-text rounded-lg bg-background p-3">
+              {t('mod_help_prompt')}
+            </blockquote>
+            <Button
+              size="sm"
+              variant="tonal"
+              onClick={() => {
+                const message = t('mod_help_prompt');
+                const fallback = () => {
+                  setCopied(false);
+                  prompt(t('mod_help_copy'), message);
+                };
+                if (!navigator.clipboard) return fallback();
+                navigator.clipboard
+                  .writeText(message)
+                  .then(() => setCopied(true))
+                  .catch(fallback);
+              }}
+            >
+              <span aria-live="polite">{copied ? t('mod_help_copied') : t('mod_help_copy')}</span>
+            </Button>
+          </li>
+          <li>{t('mod_help_load', { 0: '{', 1: '}' })}</li>
+          <li>{t('mod_help_apply')}</li>
+        </ol>
+        <p className="mt-3 text-muted-foreground">{t('mod_help_backup')}</p>
+      </details>
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
         <input
           type="file"
@@ -291,6 +325,9 @@ const ManagerBody = ({ close }: { close: () => void }) => {
             {t('mod_demo')}
           </Button>
           <span className="text-body text-muted-foreground">.ctmod / .json</span>
+          <a className="text-body text-primary underline" href={sdk + sample} download>
+            {t('mod_example')}
+          </a>
         </div>
         <details className="text-body">
           <summary className="cursor-pointer">{t('mod_paste')}</summary>
@@ -313,6 +350,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
         <Show when={error}>
           <div role="alert" className="rounded-lg bg-muted p-3 text-body">
             <strong>{t('mod_error')}</strong>
+            <p>{t('mod_help_error')}</p>
             <pre className="my-2 max-h-32 overflow-auto whitespace-pre-wrap break-all select-text">
               {error}
             </pre>
@@ -425,6 +463,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
                   );
                 }}
               </For>
+              <p className="text-body text-muted-foreground">{t('mod_help_backup')}</p>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   variant="tonal"
