@@ -723,11 +723,14 @@ export const drawCockpit = (
       text(c, time, 474, 822, 22, 130, amber);
     }
     drawAxisEye(c, t.steering_deg, options.steering);
-    screen(c, 793, 881, 87, 53, 10, '#18130e');
-    text(c, i18n.t('hud_axis_model'), 836, 907, 24, 75, amber);
-    screen(c, 703, 884, 76, 40, 6, '#21170e');
-    screen(c, 891, 884, 76, 40, 6, '#21170e');
-    if (options.turn_signal) indicators(c, 835, 904, 94, 1, t, blink);
+    // The original wheel extends past the display. Continue the neighboring metal trim over it.
+    if (frame) {
+      c.drawImage(frame.shell, 726, 873, 57, 11, 800, 873, 74, 11);
+      c.drawImage(frame.shell, 726, 923, 57, 9, 800, 923, 74, 9);
+    }
+    for (const x of [753, 837, 921]) screen(c, x - 38, 883, 76, 41, 4, '#21170e');
+    text(c, i18n.t('hud_axis_model'), 837, 904, 21, 64, amber);
+    if (options.turn_signal) indicators(c, 837, 904, 84, 1, t, blink);
     screen(c, 1078, 788, 169, 88, 9, '#1c130c');
     if (options.speed) {
       text(c, speed, 1145, 832, 54, 111, amber);
