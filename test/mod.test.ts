@@ -73,3 +73,20 @@ it('honors disabled switches and distinguishes missing speed from a stopped vehi
   expect(fillText.mock.calls.map(([text]) => text)).toEqual(['—', '0']);
   expect(interpolate([0, 30, 10], 0.75)).toBe(20);
 });
+
+it('ships Atomic with the map behind its glass and live pedal and steering gauges', () => {
+  const { spec, files } = unpackMod(readFileSync('public/models/atomic.ctmod'));
+  expect(spec.manifest.id).toBe('ct.atomic');
+  expect(files['LICENSE.txt']).toBeDefined();
+  const elements = spec.layout.elements;
+  const chart = elements.findIndex((e) => e.type === 'map' && e.visible);
+  expect(chart).toBeGreaterThanOrEqual(0);
+  expect(elements.findIndex((e) => e.type === 'image' && e.asset === 'shine')).toBeGreaterThan(
+    chart,
+  );
+  for (const bind of ['accel_pct', 'steering_deg']) {
+    expect(elements.some((e) => typeof e.rotation !== 'number' && e.rotation.bind === bind)).toBe(
+      true,
+    );
+  }
+});

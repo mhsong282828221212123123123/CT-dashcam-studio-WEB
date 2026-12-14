@@ -55,6 +55,10 @@ licenses/runtime-dependencies.txt holds the original license text of every packa
 | class-variance-authority | 0.7.1 | Apache-2.0 | licenses/class-variance-authority-Apache-2.0.txt |
 | tw-animate-css | 1.4.0 | MIT | licenses/tw-animate-css-MIT.txt |
 
+## Distributed font: VT323
+
+Atomic includes the VT323 Latin WOFF2 from [Fontsource](https://fontsource.org/fonts/vt323). Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com). The full SIL Open Font License 1.1 is included as LICENSE.txt inside public/models/atomic.ctmod.
+
 ## Distributed font: Pretendard 1.3.9
 
 Source: https://github.com/orioncactus/pretendard
@@ -102,4 +106,4 @@ Google Analytics gtag.js is fetched from Google only after analytics consent on 
 
 ## Artwork, branding, copied source and test fixtures
 
-Icon PNG/ICO/SVG generations and visual brand references require the provenance review in LICENSE_AUDIT.md. No Valve/Portal or Tesla rights are purportedly granted by this notice. Test timing MP4s were generated with FFmpeg test patterns; they are test-only and not published by the Pages build. The only bundled font is Pretendard, listed above. Source history and AI assistance are not substitutes for third-party copyright review.
+Icon PNG/ICO/SVG generations and visual brand references require the provenance review in LICENSE_AUDIT.md. No Valve/Portal or Tesla rights are purportedly granted by this notice. Test timing MP4s were generated with FFmpeg test patterns; they are test-only and not published by the Pages build. Bundled fonts are listed above. Source history and AI assistance are not substitutes for third-party copyright review.

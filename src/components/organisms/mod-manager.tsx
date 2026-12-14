@@ -192,7 +192,8 @@ const ManagerBody = ({ close }: { close: () => void }) => {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [imported, setImported] = useState(false);
+  const builtin = useStudio((s) => s.options.telemetryStyle === 'atomic');
+  const [imported, setImported] = useState(builtin);
   const [source, setSource] = useState('');
   const picker = useRef<HTMLInputElement>(null);
   const report = (reason: unknown) =>

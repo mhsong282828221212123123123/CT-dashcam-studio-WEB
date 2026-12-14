@@ -109,7 +109,7 @@ const requestWakeLock = async () => {
 export const startExport = async ({ confirmed = false } = {}) => {
   const state = getStudio();
   const { activeClip, currentTimeSec, resolution, exportFps, options } = state;
-  if (!activeClip || state.exportProgress) return;
+  if (!activeClip || state.exportProgress || state.loadingAtomic) return;
   if (typeof VideoEncoder === 'undefined') {
     toast.error(i18n.t('alert_http_security'));
     return;

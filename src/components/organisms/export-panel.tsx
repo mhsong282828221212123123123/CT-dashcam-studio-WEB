@@ -89,6 +89,7 @@ export const ExportPanel = () => {
   }, [resolution, fps, format]);
   const summary = useStudio((state) => rangeSummary(state, t));
   const hasClip = useStudio((state) => state.activeClip !== null);
+  const loadingAtomic = useStudio((state) => state.loadingAtomic);
   const exporting = useStudio((state) => state.exportProgress !== null);
 
   return (
@@ -145,7 +146,7 @@ export const ExportPanel = () => {
           <Button
             size="lg"
             variant={exporting ? 'secondary' : 'default'}
-            disabled={!hasClip}
+            disabled={!hasClip || (loadingAtomic && !exporting)}
             onClick={() => {
               if (exporting) cancelExport();
               else startExport().catch(reportError);

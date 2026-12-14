@@ -41,6 +41,7 @@ export default defineConfig(({ mode }) => {
             '**/*.{js,css,html,svg,png,ico,webmanifest}',
             'models/formula-*.webp',
             'models/cockpit-*.webp',
+            'models/atomic.ctmod',
             'mod-sdk/v1/*.{zip,json,ctmod,md}',
           ],
           navigateFallback: 'index.html',

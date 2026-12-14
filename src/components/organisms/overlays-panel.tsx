@@ -81,6 +81,8 @@ const ImageAdjust = () => {
 export const OverlaysPanel = () => {
   const { t } = useTranslation();
   const options = useStudio((state) => state.options);
+  const loadingAtomic = useStudio((state) => state.loadingAtomic);
+  const custom = options.telemetryStyle ? undefined : options.mod;
   const activeClip = useStudio((state) => state.activeClip);
   const [crying, setCrying] = useState(false);
   const emotionRef = useRef<HTMLSpanElement>(null);
@@ -118,11 +120,11 @@ export const OverlaysPanel = () => {
           <span className="text-subtitle">{t('hud_style')}</span>
           <OptionSelect
             label={t('hud_style')}
-            value={options.mod ? 'mod' : (options.telemetryStyle ?? 'classic')}
+            value={
+              loadingAtomic ? 'atomic' : (options.telemetryStyle ?? (custom ? 'mod' : 'classic'))
+            }
             options={[
-              ...(options.mod
-                ? [{ value: 'mod' as const, label: options.mod.spec.manifest.name }]
-                : []),
+              ...(custom ? [{ value: 'mod' as const, label: custom.spec.manifest.name }] : []),
               ...TELEMETRY_STYLES.map((value) => ({ value, label: t(`hud_style_${value}`) })),
             ]}
             onValueChange={(value) => {

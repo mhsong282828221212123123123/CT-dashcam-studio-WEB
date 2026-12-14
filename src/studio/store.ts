@@ -79,6 +79,7 @@ export interface StudioState {
   durationSec: number;
   startPoint: RangePoint | null;
   endPoint: RangePoint | null;
+  loadingAtomic: boolean;
   options: RenderOptions;
   autoNext: boolean;
   resolution: ResolutionName;
@@ -139,6 +140,8 @@ export const dismissedVersion = () => readStorage(DISMISSED_VERSION_KEY, z.int()
 export const dismissVersion = (version: number) =>
   writeStorage(DISMISSED_VERSION_KEY, String(version));
 
+export const savedStyle =
+  readStorage(TELEMETRY_STYLE_KEY, z.enum(TELEMETRY_STYLES), String) ?? 'classic';
 const savedViewMode = readStorage(VIEW_MODE_KEY, ViewModeSchema, String);
 const savedTelemetryOrder = readStorage(TELEMETRY_ORDER_KEY, z.array(z.string()));
 const savedAutoNext = readStorage(AUTO_NEXT_KEY, z.enum(['0', '1']), String);
@@ -155,12 +158,13 @@ export const useStudio = create<StudioState>()(() => ({
   durationSec: 60,
   startPoint: null,
   endPoint: null,
+  loadingAtomic: false,
   options: {
     ...DEFAULT_RENDER_OPTIONS,
     pillar_pip: false,
     telemetryOrder: savedTelemetryOrder,
     signatureOrder: readStorage(SIGNATURE_ORDER_KEY, z.array(z.string())),
-    telemetryStyle: readStorage(TELEMETRY_STYLE_KEY, z.enum(TELEMETRY_STYLES), String) ?? 'classic',
+    telemetryStyle: savedStyle === 'atomic' ? 'classic' : savedStyle,
     newDriveModeLabels: readStorage(DRIVE_MODE_LABELS_KEY, z.enum(['0', '1']), String) === '1',
   },
   autoNext: savedAutoNext === '1',

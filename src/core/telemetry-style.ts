@@ -16,6 +16,7 @@ export const TELEMETRY_STYLES = [
   'federation',
   'axis',
   'pegasus',
+  'atomic',
 ] as const;
 export type TelemetryStyle = (typeof TELEMETRY_STYLES)[number];
 export type CockpitStyle = 'federation' | 'axis' | 'pegasus';

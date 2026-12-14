@@ -1,6 +1,9 @@
-import { loadMod, retainFonts, type LoadedMod } from '@/core/mod/package';
+import { toast } from 'sonner';
 
-import { getStudio, setStudio, writeStorage } from './store';
+import { loadMod, retainFonts, type LoadedMod } from '@/core/mod/package';
+import { i18n } from '@/i18n';
+
+import { getStudio, savedStyle, setStudio, writeStorage } from './store';
 
 import type { TelemetryStyle } from '@/core/telemetry-style';
 
@@ -46,32 +49,54 @@ export const readMod = async (record: InstalledMod) => {
 };
 
 let release = () => {};
-let changed = false;
+let generation = 0;
 const activate = (mod?: LoadedMod, style?: TelemetryStyle) => {
-  changed = true;
+  generation++;
   release();
   release = retainFonts(mod);
   setStudio((state) => ({
+    loadingAtomic: false,
     options: { ...state.options, mod, telemetryStyle: style, draggingCol: null },
   }));
-  writeStorage(selection, mod?.spec.manifest.id ?? null);
+  writeStorage(selection, style ? null : (mod?.spec.manifest.id ?? null));
+  if (style) writeStorage('ct_telemetry_style', style);
+};
+
+// A later style choice must win even if the package is still decoding.
+const loadAtomic = async () => {
+  const request = ++generation;
+  setStudio({ loadingAtomic: true });
+  try {
+    const response = await fetch(import.meta.env.BASE_URL + 'models/atomic.ctmod');
+    if (!response.ok) throw new Error(response.statusText);
+    const mod = await loadMod(new File([await response.blob()], 'Atomic.ctmod'));
+    if (request === generation) activate(mod, 'atomic');
+    else for (const image of mod.images.values()) image.close();
+  } catch {
+    if (request !== generation) return;
+    setStudio({ loadingAtomic: false });
+    toast.error(i18n.t('toast_atomic_error'));
+  }
 };
 
 export const selectBuiltin = (style: TelemetryStyle) => {
-  activate(undefined, style);
-  writeStorage('ct_telemetry_style', style);
+  if (style === 'atomic') loadAtomic().catch(reportError);
+  else activate(undefined, style);
 };
 
 export const restoreMod = async () => {
   try {
     const id = localStorage.getItem(selection);
-    if (!id) return;
+    if (!id) {
+      if (savedStyle === 'atomic' && !generation) await loadAtomic();
+      return;
+    }
     const record = await transaction<InstalledMod | undefined>('readonly', (store) =>
       store.get(id),
     );
-    if (!record || changed) return;
+    if (!record || generation) return;
     const mod = await readMod(record);
-    if (!changed) activate(mod);
+    if (!generation) activate(mod);
   } catch {
     /* Keep the last built-in layout if storage or decoding fails. */
   }
@@ -104,5 +129,6 @@ export const updateMod = async (id: string, previous?: InstalledMod, mod?: Loade
     return request;
   });
   if (mod) activate(mod);
-  else if (getStudio().options.mod?.spec.manifest.id === id) selectBuiltin('classic');
+  else if (!getStudio().options.telemetryStyle && getStudio().options.mod?.spec.manifest.id === id)
+    selectBuiltin('classic');
 };
