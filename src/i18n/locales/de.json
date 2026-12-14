@@ -131,7 +131,7 @@
   "hotkey_modal_title": "Tastenkürzel und Maussteuerung",
   "http_warning": "Bei HTTP kann der Browser den WebCodecs-Export einschränken (HTTPS empfohlen).",
   "hud_blinker": "Blinker",
-  "hud_destroy_mode": "DESTROY MODE",
+  "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "Fahrmodus",
   "hud_new_mode_labels": "Neue Fahrmodusnamen",
   "hud_new_mode_labels_description": "Autopilot → Autosteer · FSD → Assisted Driving",

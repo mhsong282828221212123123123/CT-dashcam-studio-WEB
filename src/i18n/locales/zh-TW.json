@@ -131,7 +131,7 @@
   "hotkey_modal_title": "快捷鍵與滑鼠操作指南",
   "http_warning": "在 HTTP 環境下由於瀏覽器安全策略限制，WebCodecs 匯出可能會受限（建議使用 HTTPS）。",
   "hud_blinker": "方向燈",
-  "hud_destroy_mode": "毀滅模式",
+  "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "駕駛模式",
   "hud_new_mode_labels": "新版駕駛模式名稱",
   "hud_new_mode_labels_description": "Autopilot → Autosteer · FSD → Assisted Driving",

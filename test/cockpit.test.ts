@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { drawCockpit } from '../src/core/cockpit';
-import { linkPegasusClips, pegasusMotion } from '../src/core/overlay-transition';
+import { armorPose, linkPegasusClips, pegasusMotion } from '../src/core/overlay-transition';
 import { DEFAULT_RENDER_OPTIONS } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '../src/core/sei-decoder';
 
@@ -33,6 +33,28 @@ const position = (decoder: RealTeslaSEIDecoder, time: number, clip?: ClipItem) =
 };
 
 describe('Pegasus armor', () => {
+  it('holds each latch, locks the lower plates first and deploys the badge last', () => {
+    const at = (frame: number) => armorPose(frame / 24);
+    expect(at(0)).toMatchObject({ lower: 0, center: 0, rail: 0, badge: 0 });
+    expect(at(1).lower).toBe(at(3).lower);
+    expect(at(5).lower).toBeGreaterThan(at(7).lower);
+    expect(at(5).center).toBe(0);
+    expect(at(11).center).toBeGreaterThan(at(13).center);
+    expect(at(11).rail).toBe(0);
+    expect(at(17).rail).toBeGreaterThan(1);
+    expect(at(17).badge).toBe(0);
+    expect(at(24)).toMatchObject({ lower: 98, center: 86, rail: 1, badge: 1 });
+  });
+  it('reverses an unfinished sequence from the same pose', () => {
+    const run = samples([
+      [0, 'AUTOPILOT', 50],
+      [0.4, 'TACC', 50],
+      [0.493, 'FSD ACTIVE', 50],
+    ]);
+    expect(position(run, 0.4)).toBeCloseTo(0.4);
+    expect(position(run, 0.493)).toBeCloseTo(0.2);
+    expect(position(run, 0.593)).toBeCloseTo(0.3);
+  });
   it('stays folded at high speed in Manual and TACC and opens at zero speed in Autopilot', () => {
     const run = samples([
       [0, 'MANUAL', 150],
@@ -42,8 +64,8 @@ describe('Pegasus armor', () => {
     ]);
     expect(position(run, 2.5)).toBe(0);
     expect(position(run, 2.2325)).toBeCloseTo(0.5);
-    expect(position(run, 1.9)).toBe(1);
-    expect(position(run, 1.3175)).toBeCloseTo(0.5);
+    expect(position(run, 2)).toBe(1);
+    expect(position(run, 1.5)).toBeCloseTo(0.5);
     expect(position(run, 0.9)).toBe(0);
   });
 
@@ -55,10 +77,10 @@ describe('Pegasus armor', () => {
       [2, 'MANUAL', 160],
     ]);
     expect(pegasusMotion(run, 0.1, 36, 'AUTOPILOT').light).toBe('red');
-    expect(pegasusMotion(run, 0.3175, 36, 'FSD ACTIVE').progress).toBeCloseTo(0.5);
+    expect(pegasusMotion(run, 0.5, 36, 'FSD ACTIVE').progress).toBeCloseTo(0.5);
     expect(pegasusMotion(run, 0.8, 36, 'FSD ACTIVE')).toEqual({
       light: 'green',
-      progress: 1,
+      progress: 0.8,
       elapsed: 0.8,
     });
     expect(pegasusMotion(run, 1, 36, 'AUTOPILOT')).toEqual({
@@ -101,7 +123,9 @@ describe('Pegasus armor', () => {
     linkPegasusClips(first, a, far, 36);
     expect(position(b, 0, next)).toBeCloseTo(position(a, 60, first));
     expect(pegasusMotion(b, 0, 36, 'AUTOPILOT', next).elapsed).toBeCloseTo(0.3);
-    expect(position(b, 0.4, next)).toBe(1);
+    expect(position(b, 0.4, next)).toBeCloseTo(0.7);
+    expect(armorPose(position(b, 0, next))).toEqual(armorPose(position(a, 60, first)));
+    expect(armorPose(position(b, 0.4, next)).rail).toBeGreaterThan(0);
     expect(position(b, 0, far)).toBe(0);
     expect(position(b, 1, next)).toBe(0);
   });

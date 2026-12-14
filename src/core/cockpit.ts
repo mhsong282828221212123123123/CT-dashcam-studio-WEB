@@ -3,6 +3,7 @@ import { clamp } from 'es-toolkit';
 import { i18n } from '@/i18n';
 
 import { OpenStreetMapTileLoader } from './map-loader';
+import { armorPose, type PegasusMotion } from './overlay-transition';
 import { drawQRCode } from './qr-code';
 import { DEFAULT_TELEMETRY, type TelemetryData } from './sei-decoder';
 import {
@@ -13,7 +14,6 @@ import {
   timestampParts,
 } from './telemetry-style';
 
-import type { PegasusMotion } from './overlay-transition';
 import type { RenderOptions } from './renderer';
 
 // Coordinates are in the native 1672 x 941 cockpit texture space.
@@ -160,28 +160,64 @@ const radial = (c: Context, x: number, y: number, r: number, colors: string[]) =
   c.fill();
 };
 
-const armor = (c: Context, frame: Frame, p: number, motion: PegasusMotion) => {
+type ArmorPose = ReturnType<typeof armorPose>;
+
+// A brief glint and a few hot flecks escape from each newly exposed seam.
+// Every fleck has a fixed trajectory so the effect is repeatable when seeking.
+const ignition = (c: Context, age: number, x: number, y: number, angle: number, color: string) => {
+  if (age < 0 || age >= 7) return;
+  c.save();
+  c.translate(x, y);
+  c.globalCompositeOperation = 'lighter';
+  c.globalAlpha = (1 - age / 7) ** 2;
+  c.save();
+  c.rotate(angle);
+  c.scale(1.65, 0.74);
+  radial(c, 0, 0, 42, ['#ffffff', color + 'bc', color + '00']);
+  c.restore();
+  for (let i = 0; i < 23; i++) {
+    const a = i * 2.4;
+    const distance = (6 + age * 6) * (0.55 + ((i * 17) % 23) / 18);
+    const dx = Math.cos(a) * distance + ((i % 5) - 2) * 8;
+    const dy = Math.sin(a) * distance * 0.58 - age * 5;
+    const r = i % 6 === 0 ? 2.1 : 1.05;
+    c.fillStyle = i % 3 === 0 ? color : '#fffafa';
+    c.fillRect(dx - r, dy - r, 2 * r, 2 * r);
+  }
+  c.restore();
+};
+
+const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion) => {
   const { shell, emitters } = frame;
   const glow = motion.light && emitters?.[motion.light];
-  const height = 644 * (0.22 + 0.78 * p);
-  const region = (x: number, y: number, width: number, h: number, phase: number) => {
-    const dh = y === 0 ? height : h;
-    const dy = y + h - dh;
-    c.drawImage(shell, x, y, width, h, x, dy, width, dh);
-    if (!glow || p === 0) return;
+  const region = (x: number, y: number, w: number, h: number, phase: number, active: boolean) => {
+    c.drawImage(shell, x, y, w, h, x, y, w, h);
+    if (!glow || !active) return;
     const t = motion.elapsed;
     c.save();
-    c.globalAlpha =
-      p * (0.87 + 0.095 * Math.sin(3.6 * t - phase) + 0.035 * Math.sin(6.1 * t + phase));
-    c.drawImage(glow, x, y, width, h, x, dy, width, dh);
+    c.globalAlpha = 0.87 + 0.095 * Math.sin(3.6 * t - phase) + 0.035 * Math.sin(6.1 * t + phase);
+    c.drawImage(glow, x, y, w, h, x, y, w, h);
     c.restore();
   };
-  // Stagger the pulse along the rails and toward the center of the dashboard.
-  region(0, 0, 140, 644, 0);
-  region(1532, 0, 140, 644, 0);
-  region(0, 644, 310, 297, 0.8);
-  region(310, 644, 1052, 297, 1.65);
-  region(1362, 644, 310, 297, 0.8);
+  // Rotate the two rigid rails about their sockets, behind the stationary dash.
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, 1672, 644);
+  c.clip();
+  for (const side of [-1, 1]) {
+    const pivot = 836 + side * 726;
+    c.save();
+    c.translate(pivot, 644);
+    c.rotate(side * 0.88 * (1 - pose.rail));
+    c.translate(-pivot, -644);
+    region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
+    c.restore();
+  }
+  c.restore();
+  region(0, 644, 310, 297, 0.8, pose.rail > 0);
+  region(310, 644, 1052, 198, 1.65, pose.center > 0);
+  region(310, 842, 1052, 99, 1.65, pose.lower > 0);
+  region(1362, 644, 310, 297, 0.8, pose.rail > 0);
   // Interlocking shutters slide away from the luminous core on both sides.
   for (const side of [-1, 1]) {
     c.save();
@@ -191,11 +227,10 @@ const armor = (c: Context, frame: Frame, p: number, motion: PegasusMotion) => {
     }
     const metal = c.createLinearGradient(0, 690, 0, 842);
     ['#ffffff', '#cccccc', '#eeeeee', '#939393'].forEach((v, i) => metal.addColorStop(i / 3, v));
-    const slide = p * 86;
     c.save();
     polygon(c, [517, 701, 627, 703, 686, 840, 572, 830]);
     c.clip();
-    c.translate(-slide, 0);
+    c.translate(-pose.center, 0);
     plate(c, [503, 701, 608, 706, 664, 844, 540, 819], '#292929');
     plate(c, [507, 700, 604, 706, 658, 838, 543, 818], metal);
     plate(c, [521, 709, 602, 709, 627, 776, 595, 720], '#ffffff');
@@ -212,7 +247,7 @@ const armor = (c: Context, frame: Frame, p: number, motion: PegasusMotion) => {
     c.save();
     polygon(c, [330, 884, 400, 842, 523, 842, 610, 941, 350, 941]);
     c.clip();
-    c.translate(0, 98 * p);
+    c.translate(0, pose.lower);
     const enamel = c.createLinearGradient(460, 845, 478, 943);
     ['#ffffff', '#eaeaea', '#d8d8d8', '#ababab'].forEach((v, i) => enamel.addColorStop(i / 3, v));
     plate(c, [327, 904, 397, 845, 517, 845, 552, 909, 598, 930, 603, 954, 315, 954], '#343434');
@@ -231,6 +266,12 @@ const armor = (c: Context, frame: Frame, p: number, motion: PegasusMotion) => {
       plate(c, [x, 887, x + 7, 878, x + 12, 878, x + 5, 887], '#858585');
     }
     c.restore();
+    if (glow) {
+      const color = motion.light === 'green' ? '#36ff98' : '#ff3652';
+      ignition(c, pose.frame - 5, 454, 861, 0, color);
+      ignition(c, pose.frame - 11, 600, 759, 1.12, color);
+      ignition(c, pose.frame - 17, 35, 715, -0.7, color);
+    }
     c.restore();
   }
 };
@@ -358,14 +399,13 @@ export const drawCockpit = (
   const amber = '#ffcf73',
     cyan = '#62ebff',
     white = '#edf6ff';
-  const opening = motion?.progress ?? 0;
-  const p = opening * opening * (3 - 2 * opening);
+  const pose = motion && armorPose(motion.progress);
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
-    if (style === 'pegasus' && motion) armor(c, frame, p, motion);
+    if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion);
     else c.drawImage(frame.shell, 0, 0);
   }
   drawMap(c, style, t, options.map);
@@ -511,15 +551,27 @@ export const drawCockpit = (
       c.stroke();
       text(c, mode, (1379 + right) / 2, 803, 28, right - 1391, light, true);
     }
-    if (p > 0 && motion?.light) {
+    if (pose?.badge && motion?.light) {
       c.save();
-      c.globalAlpha = p;
-      c.translate(0, 32 * (1 - p));
-      plate(c, [687, 674, 725, 638, 947, 638, 985, 674], green ? '#071b13' : '#1a0b12');
+      c.beginPath();
+      c.rect(710, 620, 252, 54);
+      c.clip();
+      c.translate(0, 37 * (1 - pose.badge));
+      plate(c, [727, 673, 761, 638, 911, 638, 945, 673], green ? '#071b13' : '#1a0b12');
       c.strokeStyle = light;
       c.lineWidth = 2;
       c.stroke();
-      text(c, i18n.t('hud_destroy_mode'), 836, 656, 20, 222, green ? '#abffda' : '#ffb4bb', true);
+      for (const side of [-1, 1]) {
+        c.save();
+        c.translate(836, 655);
+        c.scale(side, 1);
+        for (let i = 0; i < 3; i++) {
+          const x = 53 + i * 8;
+          plate(c, [x, -7, x + 4, -7, x + 14, 7, x + 10, 7], light);
+        }
+        c.restore();
+      }
+      text(c, i18n.t('hud_destroy_mode'), 836, 655, 25, 96, green ? '#abffda' : '#ffb4bb', true);
       c.restore();
     }
   }

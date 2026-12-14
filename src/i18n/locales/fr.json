@@ -131,7 +131,7 @@
   "hotkey_modal_title": "Raccourcis clavier et commandes souris",
   "http_warning": "Sur HTTP, la sécurité du navigateur peut limiter l’exportation WebCodecs (HTTPS recommandé).",
   "hud_blinker": "Clignotants",
-  "hud_destroy_mode": "MODE DESTROY",
+  "hud_destroy_mode": "NT-D",
   "hud_drive_mode": "Mode de conduite",
   "hud_new_mode_labels": "Nouveaux noms des modes de conduite",
   "hud_new_mode_labels_description": "Autopilot → Autosteer · FSD → Assisted Driving",
