@@ -4,20 +4,24 @@ import { createOverlayTransition } from '../overlay-transition';
 import { validateSpec, type ModElement } from './schema';
 
 const MiB = 1024 * 1024;
+const limit = (label: string, value: number, max: number, unit: string) => {
+  if (value > max)
+    throw new Error(`${label} · ${value} / ${max} ${unit} (+${value - max} ${unit})`);
+};
 const json = (data?: Uint8Array) => {
   if (!data || data.length > 512 * 1024) throw new Error('CTMOD · 512 KiB');
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) as unknown;
 };
 
 export const unpackMod = (bytes: Uint8Array) => {
-  if (bytes.length > 12 * MiB) throw new Error('CTMOD · 12 MiB');
+  limit('CTMOD', bytes.length, 50 * MiB, 'B');
   const names = new Set<string>();
   let total = 0;
   if (bytes[0] !== 80 || bytes[1] !== 75) throw new Error('Expected a .ctmod package');
   const files = unzipSync(bytes, {
     filter: ({ name, size, originalSize, compression }) => {
       if (
-        names.size >= 48 ||
+        names.size >= 80 ||
         names.has(name) ||
         !/^(manifest\.json|layout\.json|LICENSE\.txt|preview\.webp|assets\/(?:[\w-]+\.(?:png|webp))?|fonts\/(?:[\w-]+\.woff2)?)$/.test(
           name,
@@ -27,14 +31,14 @@ export const unpackMod = (bytes: Uint8Array) => {
       names.add(name);
       total += Math.max(size, originalSize);
       if (
-        total > 24 * MiB ||
-        originalSize > 8 * MiB ||
         !Number.isSafeInteger(total) ||
         !Number.isSafeInteger(originalSize) ||
         originalSize < 0 ||
         (compression === 0 && size !== originalSize)
       )
-        throw new Error('ZIP · 24 MiB / 8 MiB');
+        throw new Error('ZIP · ' + name.slice(0, 100));
+      limit(name.slice(0, 100), originalSize, 20 * MiB, 'B');
+      limit('ZIP · ' + name.slice(0, 100), total, 100 * MiB, 'B');
       return !name.endsWith('/');
     },
   });
@@ -43,29 +47,27 @@ export const unpackMod = (bytes: Uint8Array) => {
     layout: json(files['layout.json']),
   });
   const { assets, fonts } = spec.manifest;
-  if (Object.keys(assets).length > 32 || Object.keys(fonts).length > 3)
-    throw new Error('32 images / 3 fonts');
+  limit('assets', Object.keys(assets).length, 64, 'images');
+  limit('fonts', Object.keys(fonts).length, 3, 'fonts');
   for (const path of [...Object.values(assets), ...Object.values(fonts)])
     if (!files[path]) throw new Error('Missing · ' + path);
   return { spec, files };
 };
 
 // Check pixel dimensions before asking the browser to decode a compressed image.
-const imagePixels = (data: Uint8Array) => {
+const imageSize = (data: Uint8Array): [number, number] => {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const tag = (offset: number) => view.getUint32(offset);
   if (tag(0) === 0x89504e47 && tag(4) === 0x0d0a1a0a && tag(12) === 0x49484452)
-    return tag(16) * tag(20);
+    return [tag(16), tag(20)];
   if (tag(0) === 0x52494646 && tag(8) === 0x57454250) {
     if (tag(12) === 0x56503858 && !(data[20] & 2))
-      return (
-        ((view.getUint32(24, true) & 0xffffff) + 1) * ((view.getUint32(27, true) & 0xffffff) + 1)
-      );
+      return [(view.getUint32(24, true) & 0xffffff) + 1, (view.getUint32(27, true) & 0xffffff) + 1];
     if (tag(12) === 0x56503820)
-      return (view.getUint16(26, true) & 16383) * (view.getUint16(28, true) & 16383);
+      return [view.getUint16(26, true) & 16383, view.getUint16(28, true) & 16383];
     if (tag(12) === 0x5650384c) {
       const bits = view.getUint32(21, true);
-      return ((bits & 16383) + 1) * (((bits >>> 14) & 16383) + 1);
+      return [(bits & 16383) + 1, ((bits >>> 14) & 16383) + 1];
     }
   }
   throw new Error('PNG / WebP');
@@ -76,7 +78,7 @@ export const motionKey = (a: Animation) => a.trigger + '/' + a.durationMs;
 
 export const loadMod = async (file: File) => {
   if (!file.name.toLowerCase().endsWith('.ctmod')) throw new Error('Expected a .ctmod file');
-  if (file.size > 12 * MiB) throw new Error('CTMOD · 12 MiB');
+  limit('CTMOD', file.size, 50 * MiB, 'B');
   const { spec, files } = unpackMod(new Uint8Array(await file.arrayBuffer()));
   const { assets, fonts, accent } = spec.manifest;
   const images = new Map<string, ImageBitmap>();
@@ -102,12 +104,19 @@ export const loadMod = async (file: File) => {
     );
   }
   let pixels = 0;
+  const entries = Object.entries(assets).map(([id, path]) => {
+    const data = files[path];
+    const [width, height] = imageSize(data);
+    if (!width || !height) throw new Error('PNG / WebP · ' + path);
+    limit(path + ' · width', width, 4096, 'px');
+    limit(path + ' · height', height, 4096, 'px');
+    const count = width * height;
+    pixels += count;
+    limit(path + ' · total', pixels, 32_000_000, 'px');
+    return { id, path, data, count };
+  });
   try {
-    for (const [id, path] of Object.entries(assets)) {
-      const data = files[path];
-      const count = imagePixels(data);
-      pixels += count;
-      if (!count || pixels > 12_000_000) throw new Error('12 MP · ' + path);
+    for (const { id, path, data, count } of entries) {
       const image = await createImageBitmap(new Blob([data.slice()]));
       images.set(id, image);
       if (image.width * image.height !== count || image.width > 4096 || image.height > 4096)

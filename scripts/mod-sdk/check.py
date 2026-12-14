@@ -10,8 +10,8 @@ parser.add_argument("out", type=Path, help="New report directory")
 parser.add_argument("--studio", default="https://mhsong282828221212123123123.github.io/CT-dashcam-studio-WEB/")
 parser.add_argument("--chromium", help="Optional local Chromium executable")
 args = parser.parse_args()
-if not args.mod.is_file() or args.mod.stat().st_size > 12 * 1024**2:
-    parser.error("Expected a MOD file up to 12 MiB")
+if not args.mod.is_file() or args.mod.stat().st_size > 50 * 1024**2:
+    parser.error("Expected a MOD file up to 50 MiB")
 args.out.mkdir(parents=True, exist_ok=False)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=args.chromium)

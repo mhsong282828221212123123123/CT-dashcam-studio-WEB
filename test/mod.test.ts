@@ -139,3 +139,56 @@ it('rejects loose JSON even when renamed, and packages with a JSON filename', as
     await expect(loadMod(new File([JSON.stringify(template)], name))).rejects.toThrow(/ctmod/);
   await expect(loadMod(new File([new Uint8Array(example)], 'theme.json'))).rejects.toThrow(/ctmod/);
 });
+
+it('checks all registered image budgets before decoding and counts reused IDs once', async () => {
+  const decode = vi.fn(() => Promise.resolve({ width: 4000, height: 4000, close: vi.fn() }));
+  vi.stubGlobal('createImageBitmap', decode);
+  const make = (sizes: number[][]) => {
+    const assets: Record<string, string> = {};
+    const files: Record<string, Uint8Array> = {};
+    sizes.forEach(([w, h], i) => {
+      const path = 'assets/i' + i + '.png';
+      assets['i' + i] = path;
+      const bytes = new Uint8Array(24);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(0, 0x89504e47);
+      view.setUint32(4, 0x0d0a1a0a);
+      view.setUint32(12, 0x49484452);
+      view.setUint32(16, w);
+      view.setUint32(20, h);
+      files[path] = bytes;
+    });
+    const elements = ['a', 'b'].map((id) => ({
+      id,
+      type: 'image',
+      asset: 'i0',
+      x: 10,
+      y: 10,
+      width: 10,
+      height: 10,
+    }));
+    files['manifest.json'] = strToU8(JSON.stringify({ ...template.manifest, assets }));
+    files['layout.json'] = strToU8(JSON.stringify({ elements }));
+    return new File([zipSync(files).slice()], 'sizes.ctmod');
+  };
+  try {
+    const full = [
+      [4000, 4000],
+      [4000, 4000],
+    ];
+    await expect(loadMod(make([...full, [1, 1]]))).rejects.toThrow(/i2.png.*\+1 px/);
+    await expect(loadMod(make([[4097, 1]]))).rejects.toThrow(/width.*\+1 px/);
+    await expect(loadMod(make([[1, 4097]]))).rejects.toThrow(/height.*\+1 px/);
+    await expect(loadMod(make(Array.from({ length: 65 }, () => [1, 1])))).rejects.toThrow(
+      /64 images/,
+    );
+    expect(decode).not.toHaveBeenCalled();
+    await loadMod(make(full));
+    expect(decode).toHaveBeenCalledTimes(2);
+    decode.mockResolvedValue({ width: 1, height: 1, close: vi.fn() });
+    await loadMod(make(Array.from({ length: 64 }, () => [1, 1])));
+    expect(decode).toHaveBeenCalledTimes(66);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
