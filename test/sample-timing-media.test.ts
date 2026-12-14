@@ -26,6 +26,21 @@ it.each([24, 30])(
   },
 );
 
+it('reads large clips through the sample table without buffering the whole file', async () => {
+  const handle = new BlobFileHandle(new Blob([fixture(30)]));
+  const decoder = new RealTeslaSEIDecoder();
+  const reads: number[] = [];
+  await decoder.parseMp4Sei({
+    size: 100 * 1024 * 1024,
+    read: (offset, length) => {
+      reads.push(length);
+      return handle.read(offset, length);
+    },
+  });
+  expect(Math.max(...reads)).toBeLessThanOrEqual(4 * 1024 * 1024);
+  expect(decoder.getFrameIndexAtTime(0.5)).toBe(15);
+});
+
 it('falls back without crashing when the MP4 cannot be demuxed', async () => {
   const decoder = new RealTeslaSEIDecoder();
   await decoder.parseMp4Sei(new BlobFileHandle(new Blob([new Uint8Array(9)])));

@@ -2,6 +2,7 @@
 import { i18n } from '@/i18n';
 
 export class OpenStreetMapTileLoader {
+  private static readonly maxCachedTiles = 96;
   private static tileCache: Map<string, HTMLImageElement> = new Map();
   private static pendingFetches: Map<string, Promise<HTMLImageElement | null>> = new Map();
 
@@ -13,15 +14,23 @@ export class OpenStreetMapTileLoader {
     return { x, y };
   }
 
+  private static cachedTile(key: string) {
+    const tile = this.tileCache.get(key);
+    if (tile) {
+      this.tileCache.delete(key);
+      this.tileCache.set(key, tile);
+    }
+    return tile;
+  }
+
   static async getTile(
     zoom: number,
     tileX: number,
     tileY: number,
   ): Promise<HTMLImageElement | null> {
     const key = `${zoom}/${tileX}/${tileY}`;
-    if (this.tileCache.has(key)) {
-      return this.tileCache.get(key)!;
-    }
+    const cached = this.cachedTile(key);
+    if (cached) return cached;
     if (this.pendingFetches.has(key)) {
       return this.pendingFetches.get(key)!;
     }
@@ -37,6 +46,10 @@ export class OpenStreetMapTileLoader {
           img.src = url;
         });
         this.tileCache.set(key, img);
+        if (this.tileCache.size > this.maxCachedTiles) {
+          const oldest = this.tileCache.keys().next().value;
+          if (oldest !== undefined) this.tileCache.delete(oldest);
+        }
         return img;
       } catch {
         return null;
@@ -96,7 +109,7 @@ export class OpenStreetMapTileLoader {
         const posY = centerY + oy * 256 - subOffsetY;
 
         const key = `${zoom}/${tx}/${ty}`;
-        const cachedImg = this.tileCache.get(key);
+        const cachedImg = this.cachedTile(key);
         if (cachedImg) {
           ctx.drawImage(cachedImg, posX, posY, 256, 256);
         } else {

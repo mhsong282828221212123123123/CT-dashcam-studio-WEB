@@ -40,12 +40,16 @@ export class BlobFileHandle implements AsyncFileHandle {
 
   readonly blob: Blob;
 
-  constructor(blob: Blob) {
+  private readonly signal?: AbortSignal;
+
+  constructor(blob: Blob, signal?: AbortSignal) {
+    this.signal = signal;
     this.blob = blob;
     this.size = blob.size;
   }
   size: number;
   async read(offset: number, length: number): Promise<Uint8Array> {
+    this.signal?.throwIfAborted();
     if (this.cachedBuffer) {
       const end = Math.min(this.size, offset + length);
       if (offset >= end) return new Uint8Array(0);
@@ -55,12 +59,15 @@ export class BlobFileHandle implements AsyncFileHandle {
     if (offset >= end) return new Uint8Array(0);
     const slice = this.blob.slice(offset, end);
     const buffer = await slice.arrayBuffer();
+    this.signal?.throwIfAborted();
     return new Uint8Array(buffer);
   }
 
   async readAll(): Promise<Uint8Array> {
+    this.signal?.throwIfAborted();
     if (!this.cachedBuffer) {
       const buffer = await this.blob.arrayBuffer();
+      this.signal?.throwIfAborted();
       this.cachedBuffer = new Uint8Array(buffer);
     }
     return this.cachedBuffer;
@@ -142,6 +149,10 @@ class BufferedChunkReader {
     }
     this.diskPos += remainingToSkip;
     return true;
+  }
+
+  async peekByte(): Promise<number | null> {
+    return (await this.fill(1)) ? this.buffer[this.cursor] : null;
   }
 
   async readExact(count: number): Promise<Uint8Array | null> {
@@ -294,6 +305,7 @@ export class RealTeslaSEIDecoder {
             if (!(b & 0x80)) break;
             s += 7;
           }
+          if (subLen < 0 || subLen > length - pos) break;
           pos += subLen;
         } else {
           pos += 1;
@@ -568,7 +580,8 @@ export class RealTeslaSEIDecoder {
           let runEnd = cur + 1;
           while (
             runEnd < endIdx &&
-            sampleOffsets[runEnd] === sampleOffsets[runEnd - 1] + sampleSizes[runEnd - 1]
+            sampleOffsets[runEnd] === sampleOffsets[runEnd - 1] + sampleSizes[runEnd - 1] &&
+            sampleOffsets[runEnd] + sampleSizes[runEnd] - sampleOffsets[cur] <= 4 * 1024 * 1024
           ) {
             runEnd++;
           }
@@ -578,8 +591,7 @@ export class RealTeslaSEIDecoder {
           const runTotalLen =
             sampleOffsets[lastSampleIdx] + sampleSizes[lastSampleIdx] - runStartOffset;
 
-          // If contiguous run is within reasonable block size (<= 16MB), read the run in a single I/O
-          if (runEnd > cur + 1 && runTotalLen <= 16 * 1024 * 1024) {
+          if (runEnd > cur + 1) {
             const blockBuf = await file.read(runStartOffset, runTotalLen);
             for (let j = cur; j < runEnd; j++) {
               const relOffset = sampleOffsets[j] - runStartOffset;
@@ -593,16 +605,7 @@ export class RealTeslaSEIDecoder {
               }
             }
           } else {
-            // Fallback for non-contiguous samples or single sample
-            const reads: Promise<Uint8Array>[] = [];
-            for (let j = cur; j < runEnd; j++) {
-              const readLen = Math.min(sampleSizes[j], 384);
-              reads.push(file.read(sampleOffsets[j], readLen));
-            }
-            const chunks = await Promise.all(reads);
-            for (let j = 0; j < chunks.length; j++) {
-              parseSampleBuf(cur + j, chunks[j]);
-            }
+            parseSampleBuf(cur, await file.read(runStartOffset, Math.min(sampleSizes[cur], 384)));
           }
 
           cur = runEnd;
@@ -617,6 +620,7 @@ export class RealTeslaSEIDecoder {
       this.sortedKeys = Array.from(this.telemetryCache.keys()).sort((a, b) => a - b);
       return true;
     } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') throw e;
       console.warn(
         '[SEIDecoder] Sample table indexing failed, falling back to sequential scan:',
         e,
@@ -648,12 +652,11 @@ export class RealTeslaSEIDecoder {
         continue;
       }
 
-      const nal = await reader.readExact(nalSize);
-      if (!nal) break;
-
-      const nalType = nal[0] & 0x1f;
-      if (nalType === 6) {
-        // NAL_ID_SEI
+      const header = await reader.peekByte();
+      if (header === null) break;
+      if ((header & 0x1f) === 6 && nalSize <= 1024 * 1024) {
+        const nal = await reader.readExact(nalSize);
+        if (!nal) break;
         const payload = RealTeslaSEIDecoder.extractProtoPayload(nal);
         if (payload) {
           const parsed = RealTeslaSEIDecoder.parseProtobufWire(payload);
@@ -673,6 +676,8 @@ export class RealTeslaSEIDecoder {
           const pct = Math.min(99, Math.round((frameNo / estTotalFrames) * 100));
           onProgress(pct, frameNo, estTotalFrames);
         }
+      } else if (!reader.skip(nalSize)) {
+        break;
       }
     }
 
@@ -870,9 +875,8 @@ export class RealTeslaSEIDecoder {
     file: AsyncFileHandle,
     onProgress?: (pct: number, parsedFrames: number, totalFrames: number) => void,
   ): Promise<void> {
-    // 1. Ultra-fast In-Memory Path: If file is <= 150MB, read whole file in ONE single sequential I/O.
-    // Eliminates Android SAF Binder IPC latency completely (0.05s sequential read + 0.001s parse).
-    if (file.size > 0 && file.size <= 150 * 1024 * 1024) {
+    // Keep single-read I/O for small clips without allocating an entire dashcam segment.
+    if (file.size > 0 && file.size <= 8 * 1024 * 1024) {
       try {
         let wholeBytes: Uint8Array | null = null;
         if (file.readAll) {
@@ -886,7 +890,8 @@ export class RealTeslaSEIDecoder {
           if (ok) return;
         }
       } catch (err) {
-        console.warn('[SEIDecoder] Ultra-fast in-memory parse failed, falling back:', err);
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        console.warn('[SEIDecoder] In-memory parse failed, falling back:', err);
       }
     }
 

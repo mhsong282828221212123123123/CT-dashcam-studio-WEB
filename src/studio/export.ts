@@ -153,7 +153,8 @@ export const startExport = async ({ confirmed = false } = {}) => {
     wakeLock = await requestWakeLock();
     const blob = await exporter.exportMultiClip({
       segments,
-      getClipDecoder: async (clip) => getClipDecoder(clip, await getClipFile(clip, 'front')),
+      getClipDecoder: async (clip) =>
+        getClipDecoder(clip, await getClipFile(clip, 'front'), signal),
       sourceFps: SOURCE_FPS,
       targetFps: exportFps,
       exportSpeed: speed,

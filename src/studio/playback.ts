@@ -23,8 +23,7 @@ import {
   openDialog,
   setStudio,
 } from './store';
-
-import type { SeiWorkerResponse } from '@/core/sei-worker';
+import { createTelemetryAnalysis } from './telemetry-analysis';
 
 export const SOURCE_FPS = 36;
 
@@ -32,9 +31,8 @@ const videoPool: Partial<Record<CameraKey, HTMLVideoElement>> = {};
 const blobUrls = new Map<CameraKey, string>();
 const clipDecoders = new Map<string, RealTeslaSEIDecoder>();
 let canvas: HTMLCanvasElement | null = null;
-let seiWorker: Worker | null = null;
+const telemetryAnalysis = createTelemetryAnalysis();
 let loadSeq = 0;
-let clipGeneration = 0;
 let isSelectingClip = false;
 let lastSyncCheckMs = 0;
 let lastRenderWallMs = 0;
@@ -132,6 +130,8 @@ const clearBlobUrls = () => {
 };
 
 export const releasePreviewDecoders = () => {
+  telemetryAnalysis.dispose();
+  setStudio({ seiProgress: null });
   for (const key of CAMERA_KEYS) {
     const video = videoPool[key];
     if (video) releaseVideo(video);
@@ -139,86 +139,30 @@ export const releasePreviewDecoders = () => {
   clearBlobUrls();
 };
 
-const restartSeiWorker = () => {
-  seiWorker?.terminate();
-  seiWorker = null;
-  try {
-    const worker = new Worker(new URL('../core/sei-worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    worker.onmessage = (event: MessageEvent<SeiWorkerResponse>) =>
-      handleSeiWorkerMessage(event.data);
-    worker.onerror = (error) => {
-      console.warn('[App] seiWorker error, falling back to main-thread async decoder:', error);
-      seiWorker = null;
-    };
-    seiWorker = worker;
-  } catch (error) {
-    console.warn('[App] Could not initialize seiWorker, using main-thread fallback:', error);
-  }
-};
-
-const handleSeiWorkerMessage = (msg: SeiWorkerResponse) => {
-  if (msg.generation !== clipGeneration) return;
-  if (msg.type === 'progress') {
-    setStudio({
-      seiProgress: { pct: msg.pct, parsedFrames: msg.parsedFrames, totalFrames: msg.totalFrames },
-    });
-  } else if (msg.type === 'complete') {
-    const decoder = new RealTeslaSEIDecoder();
-    decoder.telemetryCache = new Map(msg.entries);
-    decoder.sortedKeys = Array.from(decoder.telemetryCache.keys()).sort((a, b) => a - b);
-    decoder.maxSpeedKmh = msg.maxSpeedKmh;
-    decoder.hasSeiData = msg.hasSeiData;
-    decoder.setSampleTimes(msg.sampleTimesSec);
-    clipDecoders.set(msg.clipId, decoder);
-    setStudio({ seiProgress: null });
-    if (!getStudio().isPlaying) renderFrame();
-  } else {
-    console.warn('[App] seiWorker error for clip', msg.clipId, msg.error);
-    setStudio({ seiProgress: null });
-  }
-};
-
-restartSeiWorker();
-
-export const getClipDecoder = async (clip: ClipItem, frontFile: File | null) => {
-  if (!clipDecoders.has(clip.id) && frontFile) {
-    const decoder = new RealTeslaSEIDecoder();
-    await decoder.parseMp4Sei(new BlobFileHandle(frontFile));
-    clipDecoders.set(clip.id, decoder);
-  }
-  return clipDecoders.get(clip.id) ?? null;
+export const getClipDecoder = async (
+  clip: ClipItem,
+  frontFile: File | null,
+  signal: AbortSignal,
+) => {
+  const cached = clipDecoders.get(clip.id);
+  if (cached || !frontFile) return cached ?? null;
+  const decoder = new RealTeslaSEIDecoder();
+  await decoder.parseMp4Sei(new BlobFileHandle(frontFile, signal));
+  return decoder;
 };
 
 const startBackgroundTelemetry = (clip: ClipItem, generation: number) => {
-  const frontFile = clip.cams.front;
-  if (clipDecoders.has(clip.id) || !frontFile) {
-    setStudio({ seiProgress: null });
-    return;
-  }
-  setStudio({ seiProgress: { pct: 0 } });
-  if (seiWorker) {
-    seiWorker.postMessage({ type: 'parse', clipId: clip.id, generation, file: frontFile });
-    return;
-  }
-  const decoder = new RealTeslaSEIDecoder();
-  decoder
-    .parseMp4Sei(new BlobFileHandle(frontFile), (pct, parsedFrames, totalFrames) => {
-      if (clipGeneration === generation) {
-        setStudio({ seiProgress: { pct, parsedFrames, totalFrames } });
-      }
-    })
-    .then(() => {
-      if (clipGeneration !== generation) return;
-      clipDecoders.set(clip.id, decoder);
+  const file = clip.cams.front;
+  if (!file) return;
+  telemetryAnalysis.start(
+    { type: 'parse', clipId: clip.id, generation, file },
+    (seiProgress) => setStudio({ seiProgress }),
+    (decoder) => {
+      if (decoder) clipDecoders.set(clip.id, decoder);
       setStudio({ seiProgress: null });
       if (!getStudio().isPlaying) renderFrame();
-    })
-    .catch((error: unknown) => {
-      console.warn('[App] Failed to parse SEI metadata for clip', clip.id, error);
-      if (clipGeneration === generation) setStudio({ seiProgress: null });
-    });
+    },
+  );
 };
 
 export const syncPillarPip = () => {
@@ -251,11 +195,9 @@ export const restorePreviousLayout = () => setLayoutMode(previousLayout);
 
 export const resetSession = () => {
   loadSeq++;
-  clipGeneration = loadSeq;
   isSelectingClip = false;
   releasePreviewDecoders();
   clipDecoders.clear();
-  restartSeiWorker();
   for (const clip of allClips()) {
     clip.cams = {};
     clip.camHandles = {};
@@ -276,9 +218,9 @@ export const resetSession = () => {
 export const selectClip = async (clip: ClipItem) => {
   isSelectingClip = true;
   const seq = ++loadSeq;
-  clipGeneration = seq;
   try {
-    setStudio({ activeClip: clip });
+    telemetryAnalysis.cancel();
+    setStudio({ activeClip: clip, seiProgress: null });
     await ensureClipFiles(clip);
     if (seq !== loadSeq) return;
 
@@ -290,7 +232,6 @@ export const selectClip = async (clip: ClipItem) => {
       linkPegasusClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
     }
     clipDecoders.clear();
-    restartSeiWorker();
 
     const ios = isIOS();
     const android = isAndroid();
@@ -375,8 +316,8 @@ export const selectClip = async (clip: ClipItem) => {
 
     if (seq !== loadSeq) return;
     setStudio({ currentTimeSec: 0 });
-    renderFrame();
     startBackgroundTelemetry(clip, seq);
+    renderFrame();
   } finally {
     if (seq === loadSeq) isSelectingClip = false;
   }
