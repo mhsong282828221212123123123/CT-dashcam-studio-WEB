@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { drawCockpit } from '../src/core/cockpit';
 import { armorPose, linkPegasusClips, pegasusMotion } from '../src/core/overlay-transition';
+import { drawPegasusParticles } from '../src/core/pegasus-particles';
 import { DEFAULT_RENDER_OPTIONS } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '../src/core/sei-decoder';
 
@@ -191,4 +192,35 @@ describe.each(['federation', 'axis', 'pegasus'] as const)('%s clock', (style) =>
     expect(values()).not.toContain('2027-01-01');
     expect(values()).not.toContain('00:00:01');
   });
+});
+
+it('emits repeatable mode-colored particles only while opening, without rails in compact views', () => {
+  const positions: number[][] = [];
+  const colors = new Set<string>();
+  const context = new Proxy(
+    {
+      translate: (x: number, y: number) => positions.push([x, y]),
+      createRadialGradient: () => ({
+        addColorStop: (_: number, color: string) => colors.add(color),
+      }),
+    },
+    { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) },
+  ) as unknown as CanvasRenderingContext2D;
+  const sample = (light: 'green' | 'red' | null, progress: number, compact = false) => {
+    positions.length = 0;
+    colors.clear();
+    drawPegasusParticles(context, { light, progress, elapsed: progress }, compact);
+    return positions.slice();
+  };
+  expect(sample(null, 0.7)).toEqual([]);
+  expect(sample('red', 0)).toEqual([]);
+  expect(sample('green', 1)).toEqual([]);
+  const opening = sample('red', 0.7);
+  expect(colors.has('#ff4159')).toBe(true);
+  expect(opening).toContainEqual([10, 536]);
+  const compact = sample('green', 0.7, true);
+  expect(colors.has('#43ff9a')).toBe(true);
+  expect(compact.length).toBeGreaterThan(0);
+  expect(compact).not.toContainEqual([10, 536]);
+  expect(sample('red', 0.7)).toEqual(opening);
 });

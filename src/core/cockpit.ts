@@ -4,6 +4,7 @@ import { i18n } from '@/i18n';
 
 import { OpenStreetMapTileLoader } from './map-loader';
 import { armorPose, type PegasusMotion } from './overlay-transition';
+import { drawPegasusParticles } from './pegasus-particles';
 import { drawQRCode } from './qr-code';
 import { DEFAULT_TELEMETRY, type TelemetryData } from './sei-decoder';
 import {
@@ -306,29 +307,36 @@ const drawAxisEye = (c: Context, angle: number, steering: boolean) => {
 
 type ArmorPose = ReturnType<typeof armorPose>;
 
-// A brief glint and a few hot flecks escape from each newly exposed seam.
-// Every fleck has a fixed trajectory so the effect is repeatable when seeking.
-const ignition = (c: Context, age: number, x: number, y: number, angle: number, color: string) => {
-  if (age < 0 || age >= 7) return;
-  c.save();
-  c.translate(x, y);
-  c.globalCompositeOperation = 'lighter';
-  c.globalAlpha = (1 - age / 7) ** 2;
-  c.save();
-  c.rotate(angle);
-  c.scale(1.65, 0.74);
-  radial(c, 0, 0, 42, ['#ffffff', color + 'bc', color + '00']);
-  c.restore();
-  for (let i = 0; i < 23; i++) {
-    const a = i * 2.4;
-    const distance = (6 + age * 6) * (0.55 + ((i * 17) % 23) / 18);
-    const dx = Math.cos(a) * distance + ((i % 5) - 2) * 8;
-    const dy = Math.sin(a) * distance * 0.58 - age * 5;
-    const r = i % 6 === 0 ? 2.1 : 1.05;
-    c.fillStyle = i % 3 === 0 ? color : '#fffafa';
-    c.fillRect(dx - r, dy - r, 2 * r, 2 * r);
+// Cap the exposed sockets where the two narrower rails meet the dash.
+const edgeSill = (c: Context) => {
+  const steel = c.createLinearGradient(0, 631, 0, 670);
+  ['#d9d9d9', '#757576', '#24242a', '#0d0d11'].forEach((color, i) =>
+    steel.addColorStop(i / 3, color),
+  );
+  for (const s of [1, -1]) {
+    c.save();
+    if (s < 0) {
+      c.translate(1672, 0);
+      c.scale(-1, 1);
+    }
+    plate(c, [0, 629, 44, 634, 68, 642, 110, 644, 126, 650, 102, 663, 0, 645], '#191a1f');
+    plate(c, [0, 632, 44, 637, 69, 644, 109, 645, 124, 651, 100, 662, 0, 646], steel);
+    plate(
+      c,
+      [0, 632, 43, 636, 70, 644, 109, 645, 124, 651, 105, 650, 67, 648, 40, 640, 0, 636],
+      '#e6e6e7',
+    );
+    plate(c, [0, 640, 42, 645, 65, 651, 105, 653, 96, 661, 0, 643], '#282930');
+    for (let i = 0; i < 4; i++) {
+      const x = 47 + i * 10;
+      plate(
+        c,
+        [x, 648 + i * 1.4, x + 6, 649 + i * 1.4, x + 10, 657 + i * 1.9, x + 4, 656 + i * 1.9],
+        '#111116',
+      );
+    }
+    c.restore();
   }
-  c.restore();
 };
 
 const armor = (
@@ -358,6 +366,11 @@ const armor = (
     for (const side of [-1, 1]) {
       const pivot = 836 + side * 726;
       c.save();
+      // Anchor the rails at the outer edges without scaling the dashboard.
+      const edge = side < 0 ? 0 : 1672;
+      c.translate(edge, 644);
+      c.transform(0.58, 0, side * 0.043, 1, side * 20, 0);
+      c.translate(-edge, -644);
       c.translate(pivot, 644);
       c.rotate(side * 0.88 * (1 - pose.rail));
       c.translate(-pivot, -644);
@@ -418,12 +431,6 @@ const armor = (
       plate(c, [x, 887, x + 7, 878, x + 12, 878, x + 5, 887], '#858585');
     }
     c.restore();
-    if (glow) {
-      const color = motion.light === 'green' ? '#36ff98' : '#ff3652';
-      ignition(c, pose.frame - 5, 454, 861, 0, color);
-      ignition(c, pose.frame - 11, 600, 759, 1.12, color);
-      if (!compact) ignition(c, pose.frame - 17, 35, 715, -0.7, color);
-    }
     c.restore();
   }
 };
@@ -647,6 +654,8 @@ export const drawCockpit = (
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
   const compact = options.layout !== 'single';
+  // Release the panel mask before drawing particles above the compact HUD.
+  if (compact) c.save();
   const side = compact ? clipCockpit(c, style) : 0;
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
@@ -845,6 +854,11 @@ export const drawCockpit = (
     screen(c, 1546, 811, 118, 128, 7, '#0a1019');
     drawQRCode(c, 1552, 816, 106, { background: '#d5e0e6', text: '#090c15' });
     text(c, 'CT Dashcam Studio', 1605, 931, 10, 112, '#becad3');
+  }
+  if (compact) c.restore();
+  if (style === 'pegasus' && frame && motion) {
+    if (!compact) edgeSill(c);
+    drawPegasusParticles(c, motion, compact);
   }
   c.restore();
 };
