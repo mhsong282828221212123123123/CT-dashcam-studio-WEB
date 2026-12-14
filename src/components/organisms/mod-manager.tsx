@@ -280,7 +280,7 @@ const ManagerBody = ({ close }: { close: () => void }) => {
           </li>
           <li>
             {t('mod_help_ask')}
-            <blockquote className="my-2 select-text rounded-lg bg-background p-3">
+            <blockquote className="my-2 select-text rounded-lg bg-background p-3 whitespace-pre-line">
               {t('mod_help_prompt')}
             </blockquote>
             <Button
