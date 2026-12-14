@@ -1,5 +1,7 @@
 import { clamp } from 'es-toolkit';
 
+import { parseTimestampSec, type ClipItem } from './clip-scanner';
+
 import type { RealTeslaSEIDecoder } from './sei-decoder';
 
 export const BOOST_THRESHOLDS = [
@@ -12,13 +14,18 @@ const progressAt = (change: Transition, seconds: number) =>
   clamp(change.start + (seconds - change.time) / (change.opening ? 0.635 : -0.465), 0, 1);
 
 // Sample time, not render order, determines the animation when seeking or exporting a selection.
-const timelines = new WeakMap<RealTeslaSEIDecoder, { fps: number; changes: Transition[] }>();
-const buildTimeline = (decoder: RealTeslaSEIDecoder, fps: number) => {
+// Only the transition at the cut survives release of the previous clip's decoder.
+const starts = new WeakMap<ClipItem, Transition>();
+const timelines = new WeakMap<
+  RealTeslaSEIDecoder,
+  { fps: number; initial?: Transition; changes: Transition[] }
+>();
+const buildTimeline = (decoder: RealTeslaSEIDecoder, fps: number, initial?: Transition) => {
   const times = decoder.sampleTimesSec;
   const keys = times
     ? [...decoder.sortedKeys].sort((a, b) => times[a] - times[b])
     : decoder.sortedKeys;
-  const changes: Transition[] = [];
+  const changes: Transition[] = initial ? [initial] : [];
   for (const frame of keys) {
     const speed = decoder.telemetryCache.get(frame)?.speed_kmh;
     if (speed === undefined || !Number.isFinite(speed)) continue;
@@ -28,7 +35,41 @@ const buildTimeline = (decoder: RealTeslaSEIDecoder, fps: number) => {
     const time = times?.[frame] ?? frame / fps;
     changes.push({ time, opening, start: previous ? progressAt(previous, time) : 0 });
   }
-  return { changes, fps };
+  return { changes, fps, initial };
+};
+
+const transitionAt = (
+  decoder: RealTeslaSEIDecoder | null | undefined,
+  seconds: number,
+  fps: number,
+  clip?: ClipItem,
+) => {
+  const initial = clip && starts.get(clip);
+  if (!decoder?.sortedKeys.length) return initial;
+  let timeline = timelines.get(decoder);
+  if (!timeline || timeline.fps !== fps || timeline.initial !== initial) {
+    timeline = buildTimeline(decoder, fps, initial);
+    timelines.set(decoder, timeline);
+  }
+  return timeline.changes.findLast((change) => change.time <= seconds);
+};
+
+export const linkBoosterClips = (
+  previous: ClipItem,
+  decoder: RealTeslaSEIDecoder | null | undefined,
+  next: ClipItem,
+  fps: number,
+) => {
+  // Filenames have whole-second timestamps, while media durations are fractional.
+  const elapsed = parseTimestampSec(next.timestampRaw) - parseTimestampSec(previous.timestampRaw);
+  const end = previous.durationSec;
+  if (!(elapsed > 0 && Math.abs(elapsed - end) <= 2)) return;
+  const last = transitionAt(decoder, end, fps, previous);
+  if (!last) {
+    starts.delete(next);
+    return;
+  }
+  starts.set(next, { time: 0, opening: last.opening, start: progressAt(last, end) });
 };
 
 export const boosterProgress = (
@@ -36,13 +77,9 @@ export const boosterProgress = (
   seconds: number,
   fps: number,
   speed: number,
+  clip?: ClipItem,
 ) => {
-  if (!decoder?.sortedKeys.length) return speed >= 120 ? 1 : 0;
-  let timeline = timelines.get(decoder);
-  if (!timeline || timeline.fps !== fps) {
-    timeline = buildTimeline(decoder, fps);
-    timelines.set(decoder, timeline);
-  }
-  const last = timeline.changes.findLast((change) => change.time <= seconds);
-  return last ? progressAt(last, seconds) : 0;
+  const last = transitionAt(decoder, seconds, fps, clip);
+  if (last) return progressAt(last, seconds);
+  return !decoder?.sortedKeys.length && speed >= 120 ? 1 : 0;
 };

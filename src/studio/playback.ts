@@ -3,6 +3,7 @@ import { clamp, delay } from 'es-toolkit';
 import { type ClipItem, ensureClipFiles } from '@/core/clip-scanner';
 import { rememberClipDuration } from '@/core/clip-timing';
 import { CAMERA_KEYS, type CameraKey } from '@/core/constants';
+import { linkBoosterClips } from '@/core/formula-boost';
 import { prepareFormula, formulaReady } from '@/core/formula-telemetry';
 import { clampPlaybackSpeed } from '@/core/playback-speed';
 import { OverlayRenderer } from '@/core/renderer';
@@ -280,6 +281,10 @@ export const selectClip = async (clip: ClipItem) => {
 
     setStudio({ durationSec: clip.durationSec, isPlaying: false, currentTimeSec: 0 });
     syncPillarPip();
+    const previous = allClips()[clipPosition(clip.id) - 1];
+    if (previous && clipDecoders.has(previous.id)) {
+      linkBoosterClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
+    }
     clipDecoders.clear();
     restartSeiWorker();
 
@@ -562,6 +567,7 @@ export const renderFrame = () => {
     SOURCE_FPS,
     options,
     decoder,
+    activeClip ?? undefined,
   );
 };
 

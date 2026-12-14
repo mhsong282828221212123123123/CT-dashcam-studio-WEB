@@ -7,6 +7,7 @@ import { ensureClipFiles, type ClipItem } from './clip-scanner';
 import { clampSegmentToMedia } from './clip-timing';
 import { RESOLUTIONS, type CameraKey } from './constants';
 import { resolveVideoEncoderConfig } from './encoder-config';
+import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
@@ -474,6 +475,7 @@ export class WebCodecsExporter {
           config.sourceFps,
           config.options,
           decoder,
+          segment.clip,
         );
 
         // 7. 출력 타임스탬프 계산 및 VideoEncoder 인코딩
@@ -702,8 +704,6 @@ export class WebCodecsExporter {
           totalFrames = Math.max(1, Math.ceil(totalSourceSec / frameStepSec));
           segment = actualSegment;
 
-          // New clip: drop any tracker state carried over from the previous segment
-          // Fetch SEI decoder
           const decoder = await config.getClipDecoder(segment.clip);
           const videoKeys = Object.keys(segVideos) as CameraKey[];
 
@@ -811,6 +811,7 @@ export class WebCodecsExporter {
                 config.sourceFps,
                 config.options,
                 decoder,
+                segment.clip,
               );
 
               // Feed to VideoEncoder
@@ -838,6 +839,10 @@ export class WebCodecsExporter {
             }
           }
 
+          const next = config.segments[segIdx + 1];
+          if (next && config.options.telemetryStyle === 'formula') {
+            linkBoosterClips(segment.clip, decoder, next.clip, config.sourceFps);
+          }
           cumulativeCompletedSec += Math.max(0.01, segment.endSec - segment.startSec);
         } finally {
           // Cleanup this segment's video URLs and forcibly release hardware decoders

@@ -1,8 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import { BOOST_THRESHOLDS, boosterProgress, speedZone } from '../src/core/formula-boost';
+import {
+  BOOST_THRESHOLDS,
+  boosterProgress,
+  linkBoosterClips,
+  speedZone,
+} from '../src/core/formula-boost';
 import { DEFAULT_RENDER_OPTIONS, OverlayRenderer } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '../src/core/sei-decoder';
+
+import type { ClipItem } from '../src/core/clip-scanner';
+
+const clip = (time: string, durationSec = 60): ClipItem => ({
+  id: time,
+  safeId: time,
+  folder: 'RecentClips',
+  timestampStr: time,
+  timestampRaw: '2026-11-09_' + time,
+  cams: {},
+  durationSec,
+  totalFrames: 2160,
+});
 
 const sample = (speeds: number[]) => {
   const decoder = new RealTeslaSEIDecoder();
@@ -30,6 +48,53 @@ describe('Formula instruments', () => {
     expect(boosterProgress(decoder, 2.3175, 36, 99)).toBeCloseTo(0.5);
     expect(boosterProgress(decoder, 2.6, 36, 99)).toBe(0);
   });
+  it('carries the deployed gauge across multiple files, seeks and decoder reloads', () => {
+    const a = clip('13-59-00', 59.8);
+    const b = clip('14-00-00');
+    const c = clip('14-01-00');
+    const middle = sample([110, 100, 119]);
+    expect(boosterProgress(middle, 0, 1, 110, b)).toBe(0);
+    linkBoosterClips(a, sample([121, 110]), b, 1);
+    expect(boosterProgress(undefined, 0, 1, 0, b)).toBe(1);
+    expect(boosterProgress(middle, 0, 1, 110, b)).toBe(1);
+    linkBoosterClips(b, middle, c, 1);
+    const last = sample([131, 100, 99]);
+    expect(boosterProgress(last, 2.6, 1, 99, c)).toBe(0);
+    expect(boosterProgress(last, 0, 1, 131, c)).toBe(1);
+    expect(boosterProgress(last, 2.2325, 1, 99, c)).toBeCloseTo(0.5);
+    expect(boosterProgress(sample([100]), 0, 1, 100, b)).toBe(1);
+  });
+
+  it('continues both animation directions at the exact cut without replaying them', () => {
+    const a = clip('14-00-00');
+    const b = clip('14-01-00');
+    const c = clip('14-02-00');
+    const opening = sample([110, 120]);
+    opening.setSampleTimes(Float64Array.from([0, 59.6825]));
+    const closing = sample([112, 99]);
+    closing.setSampleTimes(Float64Array.from([0, 59.7675]));
+    linkBoosterClips(a, opening, b, 36);
+    expect(boosterProgress(closing, 0, 36, 112, b)).toBeCloseTo(0.5);
+    expect(boosterProgress(closing, 0.32, 36, 112, b)).toBe(1);
+    linkBoosterClips(b, closing, c, 36);
+    const coasting = sample([110]);
+    expect(boosterProgress(coasting, 0, 36, 110, c)).toBeCloseTo(0.5);
+    expect(boosterProgress(coasting, 0.24, 36, 110, c)).toBe(0);
+  });
+
+  it('does not deploy from cruising speed alone, an unrelated session or a recording gap', () => {
+    const a = clip('14-00-00');
+    const b = clip('14-01-00');
+    const coasting = sample([110]);
+    linkBoosterClips(a, sample([130, 99]), b, 1);
+    expect(boosterProgress(coasting, 0, 1, 110, b)).toBe(0);
+    linkBoosterClips(a, sample([130]), b, 1);
+    expect(boosterProgress(coasting, 0, 1, 110, clip('14-01-00'))).toBe(0);
+    const later = clip('14-03-00');
+    linkBoosterClips(a, sample([130]), later, 1);
+    expect(boosterProgress(coasting, 0, 1, 110, later)).toBe(0);
+  });
+
   it('fills the 17 LEDs through yellow and red without cycling', () => {
     expect([99, 100, 139, 140, 200].map(speedZone)).toEqual([0, 1, 1, 2, 2]);
     expect(

@@ -29,7 +29,10 @@ export const steeringPath = (width: number, height: number, speed: number, angle
   const length = height * 0.532 * reach;
   const base = Math.min(width * 0.12, height * 0.26);
   const tip = base * (1 - 0.94 * reach);
-  const bend = width * 0.39 * Math.tanh(angle * (0.005 + 0.011 * reach)) * Math.sqrt(reach);
+  // Ignore small steering corrections and blend back to full curvature by 15°.
+  const t = Math.min(1, (Math.abs(angle) - 5) / 10);
+  const pathAngle = t <= 0 ? 0 : angle * t * t * (3 - 2 * t);
+  const bend = width * 0.39 * Math.tanh(pathAngle * (0.005 + 0.011 * reach)) * Math.sqrt(reach);
   return { length, base, tip, bend };
 };
 

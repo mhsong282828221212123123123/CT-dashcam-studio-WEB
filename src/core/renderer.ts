@@ -22,6 +22,7 @@ import {
   type TelemetryStyle,
 } from './telemetry-style';
 
+import type { ClipItem } from './clip-scanner';
 import type { CameraKey } from './constants';
 import type { TelemetryData, RealTeslaSEIDecoder } from './sei-decoder';
 
@@ -522,6 +523,7 @@ export class OverlayRenderer {
     fps: number,
     options: RenderOptions,
     decoder?: RealTeslaSEIDecoder | null,
+    clip?: ClipItem,
   ): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -792,7 +794,9 @@ export class OverlayRenderer {
         options,
         scale,
         Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
-        options.speed ? boosterProgress(decoder, currentTimeSec, fps, telemetry.speed_kmh) : 0,
+        options.speed
+          ? boosterProgress(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip)
+          : 0,
       );
       return;
     }

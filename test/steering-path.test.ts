@@ -16,6 +16,18 @@ describe('front steering path', () => {
     expect(fast.tip).toBeLessThan(slow.tip);
     expect(path(50)!.length / 900).toBeCloseTo(0.38);
   });
+  it('holds straight through ±5 degrees and eases into turns on either side', () => {
+    for (const speed of [10, 50, 130]) {
+      for (const angle of [-5, -4, -0.5, 0, 1, 4.9, 5]) {
+        expect(path(speed, angle)).toEqual(path(speed, 0));
+      }
+      expect(path(speed, 5.01)!.bend).toBeGreaterThan(0);
+      expect(path(speed, 5.01)!.bend).toBeLessThan(0.01);
+      expect(path(speed, -6)!.bend).toBe(-path(speed, 6)!.bend);
+      expect(path(speed, 6)!.bend).toBeLessThan(path(speed, 10)!.bend);
+      expect(path(speed, 10)!.bend).toBeLessThan(path(speed, 15)!.bend);
+    }
+  });
   it('mirrors steering and keeps the tip in the front slot', () => {
     expect(path(50)!.bend).toBe(0);
     expect(path(50, 30)!.bend).toBeGreaterThan(0);
