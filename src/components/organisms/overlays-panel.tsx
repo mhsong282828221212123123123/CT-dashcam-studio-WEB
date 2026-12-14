@@ -19,7 +19,6 @@ type OverlayKey = keyof Pick<
   RenderOptions,
   | 'timestamp'
   | 'steering'
-  | 'steering_path'
   | 'speed'
   | 'pedal'
   | 'fsd'
@@ -35,7 +34,6 @@ const OVERLAY_KEYS: OverlayKey[] = [
   'timestamp',
   'speed',
   'steering',
-  'steering_path',
   'pedal',
   'turn_signal',
   'fsd',

@@ -7,10 +7,8 @@ import { ensureClipFiles, type ClipItem } from './clip-scanner';
 import { clampSegmentToMedia } from './clip-timing';
 import { RESOLUTIONS, type CameraKey } from './constants';
 import { resolveVideoEncoderConfig } from './encoder-config';
-import { prepareFormula } from './formula-telemetry';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
-import { DEFAULT_TELEMETRY } from './sei-decoder';
 
 import type { RealTeslaSEIDecoder, TelemetryData } from './sei-decoder';
 
@@ -458,9 +456,19 @@ export class WebCodecsExporter {
           : currentFrameIdx;
         const telemetry: TelemetryData = decoder
           ? decoder.getFrameTelemetry(telemetryFrameIdx)
-          : config.options.telemetryStyle === 'formula'
-            ? DEFAULT_TELEMETRY
-            : { ...DEFAULT_TELEMETRY };
+          : {
+              speed_kmh: 0,
+              steering_deg: 0,
+              accel_pct: 0,
+              brake_applied: false,
+              brake_pct: 0,
+              ap_mode: 'MANUAL',
+              left_blinker: false,
+              right_blinker: false,
+              lat: 0,
+              lon: 0,
+              heading: 0,
+            };
 
         const timestampText = segment.baseTimeStr;
 
@@ -473,7 +481,6 @@ export class WebCodecsExporter {
           currentFrameIdx,
           config.sourceFps,
           config.options,
-          decoder,
         );
 
         // 7. 출력 타임스탬프 계산 및 VideoEncoder 인코딩
@@ -551,7 +558,6 @@ export class WebCodecsExporter {
   }
 
   async exportMultiClip(config: MultiClipExportConfig): Promise<Blob> {
-    if (config.options.telemetryStyle === 'formula') await prepareFormula();
     if (config.options.telemetryStyle === 'roadster') await prepareRoadsterCockpit();
     this.signal = config.signal;
     config.signal.throwIfAborted();
@@ -794,9 +800,19 @@ export class WebCodecsExporter {
                 : currentFrameIdx;
               const telemetry: TelemetryData = decoder
                 ? decoder.getFrameTelemetry(telemetryFrameIdx)
-                : config.options.telemetryStyle === 'formula'
-                  ? DEFAULT_TELEMETRY
-                  : { ...DEFAULT_TELEMETRY };
+                : {
+                    speed_kmh: 0,
+                    steering_deg: 0,
+                    accel_pct: 0,
+                    brake_applied: false,
+                    brake_pct: 0,
+                    ap_mode: 'MANUAL',
+                    left_blinker: false,
+                    right_blinker: false,
+                    lat: 0,
+                    lon: 0,
+                    heading: 0,
+                  };
 
               const timestampText = segment.baseTimeStr;
 
@@ -810,7 +826,6 @@ export class WebCodecsExporter {
                 currentFrameIdx,
                 config.sourceFps,
                 config.options,
-                decoder,
               );
 
               // Feed to VideoEncoder

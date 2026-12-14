@@ -1,6 +1,5 @@
 import { clamp } from 'es-toolkit';
 
-import { STUDIO_COLORS } from './steering-path';
 import { driveModeLabel, drawSteeringWheel, TELEMETRY_FONT } from './telemetry-style';
 
 import type { RenderOptions } from './renderer';
@@ -27,10 +26,10 @@ const COLUMN_CAPTIONS: Record<string, string> = {
 };
 
 const DRIVE_MODES = [
-  { key: 'MANUAL', label: 'Manual', color: STUDIO_COLORS.MANUAL },
-  { key: 'TACC', label: 'TACC', color: STUDIO_COLORS.TACC },
-  { key: 'AUTOPILOT', label: 'Autopilot', color: STUDIO_COLORS.AUTOPILOT },
-  { key: 'FSD', label: 'FSD', color: STUDIO_COLORS.FSD },
+  { key: 'MANUAL', label: 'Manual', color: '#6e6e73' },
+  { key: 'TACC', label: 'TACC', color: '#1f9d55' },
+  { key: 'AUTOPILOT', label: 'Autopilot', color: '#226cff' },
+  { key: 'FSD', label: 'FSD', color: '#7c4dff' },
 ];
 
 const glyphWidths = new Map<string, number>();

@@ -3,7 +3,6 @@ import { clamp, delay } from 'es-toolkit';
 import { type ClipItem, ensureClipFiles } from '@/core/clip-scanner';
 import { rememberClipDuration } from '@/core/clip-timing';
 import { CAMERA_KEYS, type CameraKey } from '@/core/constants';
-import { prepareFormula, formulaReady } from '@/core/formula-telemetry';
 import { clampPlaybackSpeed } from '@/core/playback-speed';
 import { OverlayRenderer } from '@/core/renderer';
 import { BlobFileHandle, DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
@@ -524,22 +523,10 @@ const tick = () => {
   }
 };
 
-let loadingFormula = false;
 export const renderFrame = () => {
   if (!canvas) return;
   lastRenderWallMs = performance.now();
   const { activeClip, currentTimeSec, options } = getStudio();
-  if (options.telemetryStyle === 'formula' && !formulaReady() && !loadingFormula) {
-    loadingFormula = true;
-    prepareFormula()
-      .then(() => {
-        if (getStudio().options.telemetryStyle === 'formula') renderFrame();
-      })
-      .catch((error: unknown) => console.warn('Formula textures unavailable', error))
-      .finally(() => {
-        loadingFormula = false;
-      });
-  }
   const decoder = activeClip ? clipDecoders.get(activeClip.id) : undefined;
   const frameIdx = Math.round(currentTimeSec * SOURCE_FPS);
   const telemetry = decoder
@@ -561,7 +548,6 @@ export const renderFrame = () => {
     frameIdx,
     SOURCE_FPS,
     options,
-    decoder,
   );
 };
 

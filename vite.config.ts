@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
         injectRegister: 'auto',
         manifest: false,
         generateSW: {
-          globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}', 'models/formula-*.webp'],
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: basePath.endsWith('/preview/pr-1/')
             ? []

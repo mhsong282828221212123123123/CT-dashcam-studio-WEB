@@ -101,7 +101,6 @@ export interface StudioState {
 
 const THEME_KEY = 'ct_studio_theme';
 const VIEW_MODE_KEY = 'ct_view_mode';
-const SIGNATURE_ORDER_KEY = 'ct_signature_order';
 const TELEMETRY_ORDER_KEY = 'ct_telemetry_order';
 const TELEMETRY_STYLE_KEY = 'ct_telemetry_style';
 const DRIVE_MODE_LABELS_KEY = 'ct_drive_mode_labels';
@@ -154,7 +153,6 @@ export const useStudio = create<StudioState>()(() => ({
     ...DEFAULT_RENDER_OPTIONS,
     pillar_pip: false,
     telemetryOrder: savedTelemetryOrder,
-    signatureOrder: readStorage(SIGNATURE_ORDER_KEY, z.array(z.string())),
     telemetryStyle: readStorage(TELEMETRY_STYLE_KEY, z.enum(TELEMETRY_STYLES), String) ?? 'classic',
     newDriveModeLabels: readStorage(DRIVE_MODE_LABELS_KEY, z.enum(['0', '1']), String) === '1',
   },
@@ -188,12 +186,8 @@ export const setOption = <K extends keyof RenderOptions>(key: K, value: RenderOp
 };
 
 export const setTelemetryOrder = (order: string[] | null) => {
-  const signature = getStudio().options.telemetryStyle === 'signature';
-  setOption(signature ? 'signatureOrder' : 'telemetryOrder', order ?? undefined);
-  writeStorage(
-    signature ? SIGNATURE_ORDER_KEY : TELEMETRY_ORDER_KEY,
-    order ? JSON.stringify(order) : null,
-  );
+  setOption('telemetryOrder', order ?? undefined);
+  writeStorage(TELEMETRY_ORDER_KEY, order ? JSON.stringify(order) : null);
 };
 
 export const setAutoNext = (autoNext: boolean) => {
