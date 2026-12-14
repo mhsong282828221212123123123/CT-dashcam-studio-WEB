@@ -5,7 +5,15 @@ import { DEFAULT_TELEMETRY } from './sei-decoder';
 import type { RenderOptions } from './renderer';
 import type { TelemetryData } from './sei-decoder';
 
-export const TELEMETRY_STYLES = ['classic', 'studio', 'cards', 'strip', 'roadster'] as const;
+export const TELEMETRY_STYLES = [
+  'classic',
+  'studio',
+  'cards',
+  'strip',
+  'roadster',
+  'signature',
+  'formula',
+] as const;
 export type TelemetryStyle = (typeof TELEMETRY_STYLES)[number];
 
 export const driveModeLabel = (key: string, label: string, useNewLabels?: boolean) => {
@@ -82,7 +90,7 @@ const LABELS = {
   fsd: 'hud_drive_mode',
 } as const;
 
-const timestampParts = (base: string, seconds: number) => {
+export const timestampParts = (base: string, seconds: number) => {
   const date = new Date(base.replace(' ', 'T'));
   if (!Number.isFinite(date.getTime())) return ['—', '—'];
   date.setSeconds(date.getSeconds() + seconds);
