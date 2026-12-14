@@ -21,6 +21,7 @@ import { SettingsPanel } from '@/components/organisms/settings-panel';
 import { TierDialog } from '@/components/organisms/tier-dialog';
 import { TimelineDeck } from '@/components/organisms/timeline-deck';
 import { TutorialDialog } from '@/components/organisms/tutorial-dialog';
+import { UpdateDialog } from '@/components/organisms/update-dialog';
 import { ViewModeFab } from '@/components/organisms/view-mode-fab';
 import { StudioLayout } from '@/components/templates/studio-layout';
 import { useLayoutMode } from '@/hooks/use-layout-mode';
@@ -74,6 +75,7 @@ export const StudioPage = () => {
       <LoadProgressOverlay />
       <ExportProgressDialog />
       <LongExportDialog />
+      <UpdateDialog />
       <HotkeyDialog />
       <TierDialog />
       <InstallGuideDialog />

@@ -36,6 +36,10 @@ Existing localStorage settings include `ct_language`, `ct_view_mode`, `ct_teleme
 
 The viewer registers a service worker for its deployment path, generated at build time by @unplugin-pwa/vite (Workbox). It stores the application's own files (HTML, scripts, styles, icons, manifest, and fonts as they are used) in the browser's Cache Storage so the viewer can open offline, and replaces them when a new version is deployed. It never stores selected videos, telemetry, exported files or map tiles. The production worker does not handle pages under the separate /dev/ test path. The browser's normal HTTP cache may retain site assets and map tiles according to response headers and browser policy. Site-data controls can remove cookies, preferences, caches and service-worker registrations. Removal may cause a new consent prompt.
 
+## Release checks
+
+The production editor checks a public Cloudflare Worker for the latest release when opened, on tab return and every ten minutes while visible. Cloudflare receives ordinary network metadata. The request omits credentials and the referrer and sends no clip, telemetry or editor state. Choosing Later stores the dismissed release number locally.
+
 ## OpenStreetMap requests
 
 The existing minimap requests raster tiles from `https://tile.openstreetmap.org/{z}/{x}/{y}.png` as needed for the current rendered area in preview or export. These requests disclose the requested map tile area and normal network metadata (including IP address, browser headers and usually the site's origin referrer) to the tile provider. A series of tile requests can reveal information about viewed locations or movement; it is not a direct upload of the raw GPS trace or complete telemetry file.

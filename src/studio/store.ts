@@ -106,6 +106,7 @@ const TELEMETRY_ORDER_KEY = 'ct_telemetry_order';
 const TELEMETRY_STYLE_KEY = 'ct_telemetry_style';
 const DRIVE_MODE_LABELS_KEY = 'ct_drive_mode_labels';
 const AUTO_NEXT_KEY = 'ct_auto_next';
+const DISMISSED_VERSION_KEY = 'ct_studio_dismissed_version';
 
 const readStorage = <S extends z.ZodMiniType>(
   key: string,
@@ -134,6 +135,10 @@ const savedTheme =
     : undefined) ??
   readStorage('ct_theme', ThemeSchema, String) ??
   'default';
+export const dismissedVersion = () => readStorage(DISMISSED_VERSION_KEY, z.int()) ?? 0;
+export const dismissVersion = (version: number) =>
+  writeStorage(DISMISSED_VERSION_KEY, String(version));
+
 const savedViewMode = readStorage(VIEW_MODE_KEY, ViewModeSchema, String);
 const savedTelemetryOrder = readStorage(TELEMETRY_ORDER_KEY, z.array(z.string()));
 const savedAutoNext = readStorage(AUTO_NEXT_KEY, z.enum(['0', '1']), String);

@@ -6,6 +6,7 @@ Inspected 2026-11-01. Baseline: dev c746802. See COMPLIANCE_DISCOVERY.md for pre
 
 | Data | Local use/persistence | External transmission found |
 | --- | --- | --- |
+| Release checks | The dismissed version is stored locally as ct_studio_dismissed_version. | The production editor requests /version from ct-dashcam-version.ddno2898.workers.dev without credentials or a referrer. Cloudflare receives ordinary network metadata. |
 | Selected MP4 bytes / video frames | Browser File/Blob handles, video decode, canvas, workers, memory buffers. No application database/cache persistence. | No upload code or server processing endpoint found. |
 | Filenames/timestamps | Clip grouping, list labels, download filename in memory. | No application analytics parameters or upload requests use them. External feedback uploads are a separate user action. |
 | GPS / telemetry | SEI parser, per-clip timing, overlays/export in memory. | Not sent to GA by application code. Tile x/y/zoom derived from current GPS area are requested from OSM; a sequence may reveal location/movement, even though it is not the raw complete trace. |
