@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/molecules/tooltip';
 import { StudioPage } from '@/components/pages/studio-page';
 import { isAppWindow } from '@/lib/platform';
 import { watchLayoutMode } from '@/studio/layout-mode';
+import { restoreMod } from '@/studio/mods';
 import { applyStudioTheme } from '@/studio/store';
 
 const showEditorAfterLaunch = (app: HTMLElement) => {
@@ -43,6 +44,7 @@ if (root) {
   );
   applyStudioTheme();
   watchLayoutMode();
+  restoreMod().catch(reportError);
   showEditorAfterLaunch(root);
   createRoot(root).render(
     <StrictMode>

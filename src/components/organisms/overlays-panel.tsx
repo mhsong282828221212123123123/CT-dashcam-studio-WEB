@@ -9,8 +9,10 @@ import { SliderField } from '@/components/molecules/slider-field';
 import { SwitchRow } from '@/components/molecules/switch-row';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/molecules/tooltip';
 import { TELEMETRY_STYLES } from '@/core/telemetry-style';
+import { selectBuiltin } from '@/studio/mods';
 import { hasPillarCameras, setOption, useStudio } from '@/studio/store';
 
+import { ModManager } from './mod-manager';
 import { plainLabel } from './panel-tabs';
 
 import type { RenderOptions } from '@/core/renderer';
@@ -116,10 +118,18 @@ export const OverlaysPanel = () => {
           <span className="text-subtitle">{t('hud_style')}</span>
           <OptionSelect
             label={t('hud_style')}
-            value={options.telemetryStyle ?? 'classic'}
-            options={TELEMETRY_STYLES.map((value) => ({ value, label: t(`hud_style_${value}`) }))}
-            onValueChange={(value) => setOption('telemetryStyle', value)}
+            value={options.mod ? 'mod' : (options.telemetryStyle ?? 'classic')}
+            options={[
+              ...(options.mod
+                ? [{ value: 'mod' as const, label: options.mod.spec.manifest.name }]
+                : []),
+              ...TELEMETRY_STYLES.map((value) => ({ value, label: t(`hud_style_${value}`) })),
+            ]}
+            onValueChange={(value) => {
+              if (value !== 'mod') selectBuiltin(value);
+            }}
           />
+          <ModManager />
         </div>
         <SwitchRow
           label={t('hud_new_mode_labels')}

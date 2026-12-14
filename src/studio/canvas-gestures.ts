@@ -136,7 +136,7 @@ export const zoomCameraAt = (clientX: number, clientY: number) => {
   const { options, activeClip } = getStudio();
   const { frontH } = OverlayRenderer.computeTelemetryLayout(options, canvas.width, canvas.height);
   if (point.cy >= frontH) {
-    if (options.telemetryStyle !== 'formula' && !isCockpit(options.telemetryStyle))
+    if (!options.mod && options.telemetryStyle !== 'formula' && !isCockpit(options.telemetryStyle))
       setTelemetryOrder(null);
     return;
   }

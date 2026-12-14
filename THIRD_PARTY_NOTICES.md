@@ -6,6 +6,10 @@ CT Dashcam Studio Web original project code is offered under GPL-3.0-only only w
 
 The exporter uses mp4-muxer under the MIT license to write MP4 files. Source is available from https://github.com/Vanilagy/mp4-muxer and npm. The full notice is in licenses/mp4-muxer-MIT.txt.
 
+## CTMOD packages
+
+The editor uses fflate 0.8.4 (MIT) to read and create ZIP packages. The full license is in licenses/runtime-dependencies.txt.
+
 ## Distributed runtime code: viewer interface libraries
 
 The React interface bundles the following packages. Versions are locked in pnpm-lock.yaml. Each original notice is preserved in full in licenses/ and on the deployed third-party legal page. Do not relicense these components as original project code.

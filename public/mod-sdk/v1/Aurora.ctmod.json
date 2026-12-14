@@ -1,0 +1,311 @@
+{
+  "manifest": {
+    "format": "ctmod",
+    "formatVersion": "1.0",
+    "name": "Aurora",
+    "version": "1.0.0",
+    "id": "ct.aurora",
+    "author": "CT Dashcam Studio",
+    "reservedBottom": 240,
+    "accent": "#61F4CF",
+    "settings": [
+      {
+        "target": "steering",
+        "label": "Steering wheel",
+        "property": "visible"
+      },
+      {
+        "target": "speed-ring",
+        "label": "Speed ring",
+        "property": "opacity"
+      },
+      {
+        "target": "BRK",
+        "label": "Brake LED",
+        "property": "color"
+      }
+    ]
+  },
+  "layout": {
+    "elements": [
+      {
+        "type": "rect",
+        "id": "strip",
+        "x": 960,
+        "y": 960,
+        "width": 1920,
+        "height": 240,
+        "color": "#08101D"
+      },
+      {
+        "type": "rect",
+        "id": "rule",
+        "x": 960,
+        "y": 841,
+        "width": 1920,
+        "height": 2,
+        "color": "#324258"
+      },
+      {
+        "type": "rect",
+        "id": "edge",
+        "x": 960,
+        "y": 841,
+        "width": 260,
+        "height": 4,
+        "glow": 8,
+        "animation": {
+          "property": "scale",
+          "trigger": "assisted",
+          "durationMs": 650,
+          "values": [1, 2, 1.85]
+        }
+      },
+      {
+        "type": "map",
+        "id": "map",
+        "x": 188,
+        "y": 960,
+        "width": 326,
+        "height": 196
+      },
+      {
+        "type": "text",
+        "id": "date",
+        "x": 517,
+        "y": 909,
+        "text": "",
+        "fontSize": 22,
+        "color": "#9FAFC7",
+        "bind": "recorded_date",
+        "font": "mono"
+      },
+      {
+        "type": "text",
+        "id": "time",
+        "x": 517,
+        "y": 951,
+        "text": "",
+        "fontSize": 42,
+        "color": "#F3F6FF",
+        "bind": "recorded_time",
+        "font": "mono"
+      },
+      {
+        "type": "text",
+        "id": "mode",
+        "x": 517,
+        "y": 1010,
+        "text": "",
+        "fontSize": 23,
+        "color": "accent",
+        "bind": "ap_mode",
+        "width": 276
+      },
+      {
+        "type": "arc",
+        "id": "speed-ring",
+        "x": 960,
+        "y": 972,
+        "radius": 107,
+        "thickness": 10,
+        "start": 150,
+        "end": 390,
+        "bind": "speed_kmh",
+        "max": 160,
+        "glow": 6
+      },
+      {
+        "type": "text",
+        "id": "speed",
+        "x": 960,
+        "y": 959,
+        "text": "",
+        "fontSize": 87,
+        "color": "#F7FBFF",
+        "bind": "speed_kmh",
+        "weight": "900"
+      },
+      {
+        "type": "text",
+        "id": "unit",
+        "x": 960,
+        "y": 1014,
+        "text": "km/h",
+        "fontSize": 22,
+        "color": "#9FAFC7",
+        "when": [
+          {
+            "bind": "speed_kmh",
+            "op": "gte",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "type": "polygon",
+        "id": "leftFalse",
+        "x": 759,
+        "y": 959,
+        "points": [
+          [25, -7],
+          [0, -7],
+          [0, -20],
+          [-26, 0],
+          [0, 20],
+          [0, 7],
+          [25, 7]
+        ],
+        "color": "#324159",
+        "glow": 0,
+        "when": [
+          {
+            "bind": "blink_phase",
+            "op": "gte",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "type": "polygon",
+        "id": "leftTrue",
+        "x": 759,
+        "y": 959,
+        "points": [
+          [25, -7],
+          [0, -7],
+          [0, -20],
+          [-26, 0],
+          [0, 20],
+          [0, 7],
+          [25, 7]
+        ],
+        "color": "accent",
+        "glow": 9,
+        "when": [
+          {
+            "bind": "left_blinker",
+            "value": true
+          },
+          {
+            "bind": "blink_phase",
+            "value": true
+          }
+        ]
+      },
+      {
+        "type": "polygon",
+        "id": "rightFalse",
+        "x": 1161,
+        "y": 959,
+        "points": [
+          [-25, -7],
+          [0, -7],
+          [0, -20],
+          [26, 0],
+          [0, 20],
+          [0, 7],
+          [-25, 7]
+        ],
+        "color": "#324159",
+        "glow": 0,
+        "when": [
+          {
+            "bind": "blink_phase",
+            "op": "gte",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "type": "polygon",
+        "id": "rightTrue",
+        "x": 1161,
+        "y": 959,
+        "points": [
+          [-25, -7],
+          [0, -7],
+          [0, -20],
+          [26, 0],
+          [0, 20],
+          [0, 7],
+          [-25, 7]
+        ],
+        "color": "accent",
+        "glow": 9,
+        "when": [
+          {
+            "bind": "right_blinker",
+            "value": true
+          },
+          {
+            "bind": "blink_phase",
+            "value": true
+          }
+        ]
+      },
+      {
+        "type": "wheel",
+        "id": "steering",
+        "x": 1281,
+        "y": 961,
+        "diameter": 144,
+        "color": "#E3EDFA"
+      },
+      {
+        "type": "text",
+        "id": "ACC",
+        "x": 1472,
+        "y": 900,
+        "text": "ACC",
+        "fontSize": 19,
+        "color": "#9FAFC7",
+        "when": [
+          {
+            "bind": "accel_pct",
+            "op": "gte",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "type": "bar",
+        "id": "accel_pct",
+        "x": 1586,
+        "y": 934,
+        "bind": "accel_pct",
+        "width": 275,
+        "height": 20,
+        "segments": 22,
+        "color": "accent"
+      },
+      {
+        "type": "text",
+        "id": "BRK",
+        "x": 1472,
+        "y": 990,
+        "text": "BRK",
+        "fontSize": 19,
+        "color": "#9FAFC7",
+        "when": [
+          {
+            "bind": "brake_pct",
+            "op": "gte",
+            "value": 0
+          }
+        ]
+      },
+      {
+        "type": "bar",
+        "id": "brake_pct",
+        "x": 1586,
+        "y": 1024,
+        "bind": "brake_pct",
+        "width": 275,
+        "height": 20,
+        "segments": 22,
+        "color": "#FF746B"
+      }
+    ]
+  }
+}

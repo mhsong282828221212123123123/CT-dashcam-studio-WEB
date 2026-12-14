@@ -7,11 +7,12 @@ import type { RealTeslaSEIDecoder, TelemetryData } from './sei-decoder';
 export const createOverlayTransition = (
   shouldOpen: (sample: TelemetryData, wasOpen: boolean) => boolean,
   openingSeconds = 0.635,
+  closingSeconds = 0.465,
 ) => {
   type Transition = { time: number; start: number; opening: boolean };
   const progressAt = (change: Transition, seconds: number) =>
     clamp(
-      change.start + (seconds - change.time) / (change.opening ? openingSeconds : -0.465),
+      change.start + (seconds - change.time) / (change.opening ? openingSeconds : -closingSeconds),
       0,
       1,
     );

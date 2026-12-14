@@ -229,6 +229,8 @@ export const selectClip = async (clip: ClipItem) => {
     const previous = allClips()[clipPosition(clip.id) - 1];
     if (previous && clipDecoders.has(previous.id)) {
       linkBoosterClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
+      for (const motion of getStudio().options.mod?.motions.values() ?? [])
+        motion.linkClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
       linkPegasusClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
     }
     clipDecoders.clear();

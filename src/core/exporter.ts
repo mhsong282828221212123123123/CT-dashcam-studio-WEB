@@ -10,6 +10,7 @@ import { RESOLUTIONS, type CameraKey } from './constants';
 import { resolveVideoEncoderConfig } from './encoder-config';
 import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
+import { retainFonts } from './mod/package';
 import { linkPegasusClips } from './overlay-transition';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
@@ -482,7 +483,9 @@ export class WebCodecsExporter {
           : currentFrameIdx;
         const telemetry: TelemetryData = decoder
           ? decoder.getFrameTelemetry(telemetryFrameIdx)
-          : config.options.telemetryStyle === 'formula' || isCockpit(config.options.telemetryStyle)
+          : config.options.mod ||
+              config.options.telemetryStyle === 'formula' ||
+              isCockpit(config.options.telemetryStyle)
             ? DEFAULT_TELEMETRY
             : { ...DEFAULT_TELEMETRY };
 
@@ -619,6 +622,7 @@ export class WebCodecsExporter {
     const encoding: { error?: DOMException; decoderConfig?: VideoDecoderConfig } = {};
     let decoderConfigSent = false;
 
+    const releaseFonts = retainFonts(config.options.mod);
     try {
       const { encoderConfig } = await resolveVideoEncoderConfig(
         config.resolutionName,
@@ -822,7 +826,8 @@ export class WebCodecsExporter {
                 : currentFrameIdx;
               const telemetry: TelemetryData = decoder
                 ? decoder.getFrameTelemetry(telemetryFrameIdx)
-                : config.options.telemetryStyle === 'formula' ||
+                : config.options.mod ||
+                    config.options.telemetryStyle === 'formula' ||
                     isCockpit(config.options.telemetryStyle)
                   ? DEFAULT_TELEMETRY
                   : { ...DEFAULT_TELEMETRY };
@@ -868,6 +873,10 @@ export class WebCodecsExporter {
           }
 
           const next = config.segments[segIdx + 1];
+          if (next && config.options.mod) {
+            for (const motion of config.options.mod.motions.values())
+              motion.linkClips(segment.clip, decoder, next.clip, config.sourceFps);
+          }
           if (next && config.options.telemetryStyle === 'formula') {
             linkBoosterClips(segment.clip, decoder, next.clip, config.sourceFps);
           }
@@ -987,6 +996,7 @@ export class WebCodecsExporter {
       }
       return new Blob([buffer], { type: 'video/mp4' });
     } finally {
+      releaseFonts();
       exportCanvas.width = 0;
       exportCanvas.height = 0;
       if (videoEncoder && videoEncoder.state !== 'closed') {

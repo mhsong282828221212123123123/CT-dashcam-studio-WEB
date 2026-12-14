@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
+
+import { loadMod, packMod, unpackMod } from '../src/core/mod/package';
+import { drawMod, interpolate } from '../src/core/mod/render';
+import { modSchema, validateSpec } from '../src/core/mod/schema';
+import { DEFAULT_RENDER_OPTIONS, OverlayRenderer } from '../src/core/renderer';
+import { DEFAULT_TELEMETRY } from '../src/core/sei-decoder';
+
+const root = 'public/mod-sdk/v1/';
+const example = readFileSync(root + 'Aurora.ctmod');
+const template = {
+  manifest: { format: 'ctmod', formatVersion: '1.0', id: 'test', name: 'Test', version: '1.0.0' },
+  layout: {
+    elements: [{ id: 'speed', type: 'text', x: 50, y: 100, fontSize: 30, bind: 'speed_kmh' }],
+  },
+};
+
+it('ships the same schema and examples as the runtime', () => {
+  const kit = unzipSync(readFileSync(root + 'Creator-Kit.zip'));
+  expect(JSON.parse(new TextDecoder().decode(kit['ctmod.schema.json']))).toEqual(
+    z.toJSONSchema(modSchema, { io: 'input', reused: 'ref' }),
+  );
+  expect(unpackMod(kit['minimal.ctmod.json']).spec.layout.elements).toHaveLength(4);
+  const { spec } = unpackMod(example);
+  expect(unpackMod(kit['Aurora.ctmod.json']).spec).toEqual(spec);
+  expect(unpackMod(kit['Aurora.ctmod']).spec).toEqual(spec);
+});
+it('round trips customized controls and scales reserved space', async () => {
+  const mod = await loadMod(new File([new Uint8Array(example)], 'test.ctmod'));
+  mod.accent = '#010203';
+  mod.spec.layout.elements[0].visible = false;
+  const saved = await loadMod(await packMod(mod));
+  expect(saved.accent).toBe('#010203');
+  expect(saved.spec.layout.elements[0].visible).toBe(false);
+  expect(
+    OverlayRenderer.computeTelemetryLayout({ ...DEFAULT_RENDER_OPTIONS, mod: saved }, 1280, 720)
+      .bottomH,
+  ).toBe(160);
+});
+it('rejects unsupported bindings, duplicate IDs, paths and scripts', () => {
+  const [first] = template.layout.elements;
+  for (const second of [
+    first,
+    { ...first, id: 'b', bind: 'vehicleSpeed' },
+    { ...first, id: 'b', script: 'noop' },
+  ]) {
+    expect(() => validateSpec({ ...template, layout: { elements: [first, second] } })).toThrow();
+  }
+  for (const path of [
+    '../x.png',
+    'assets/a.js',
+    'assets/nested/file.png',
+    'https://example.org/a.png',
+  ]) {
+    expect(() => unpackMod(zipSync({ [path]: strToU8('x') }))).toThrow(/ZIP/);
+  }
+});
+it('honors disabled switches and distinguishes missing speed from a stopped vehicle', async () => {
+  const mod = await loadMod(new File([JSON.stringify(template)], 'test.json'));
+  const fillText = vi.fn();
+  const c = new Proxy(
+    { canvas: { width: 1920, height: 1080 }, fillText },
+    { get: (obj, key) => Reflect.get(obj, key) ?? vi.fn() },
+  ) as unknown as CanvasRenderingContext2D;
+  for (const speed of [false, true]) {
+    for (const t of [DEFAULT_TELEMETRY, { ...DEFAULT_TELEMETRY }])
+      drawMod(c, mod, t, '2026-12-14 12:00:00', 1, { ...DEFAULT_RENDER_OPTIONS, speed });
+  }
+  expect(fillText.mock.calls.map(([text]) => text)).toEqual(['—', '0']);
+  expect(interpolate([0, 30, 10], 0.75)).toBe(20);
+});

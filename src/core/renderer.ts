@@ -3,6 +3,7 @@ import { drawCockpit } from './cockpit';
 import { boosterMotion } from './formula-boost';
 import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
+import { drawMod } from './mod/render';
 import { pegasusMotion } from './overlay-transition';
 import { drawQRCode } from './qr-code';
 import { correctRearFrame } from './rear-correction';
@@ -27,6 +28,7 @@ import {
 
 import type { ClipItem } from './clip-scanner';
 import type { CameraKey } from './constants';
+import type { LoadedMod } from './mod/package';
 import type { TelemetryData, RealTeslaSEIDecoder } from './sei-decoder';
 
 const REAR_BOTTOM_CROP = 0.15;
@@ -51,6 +53,7 @@ export interface RenderOptions {
   playbackSpeed: number;
   exportSpeed?: number;
   telemetryStyle?: TelemetryStyle;
+  mod?: LoadedMod;
   newDriveModeLabels?: boolean;
   cardPalette?: CardPalette;
   telemetryOrder?: string[];
@@ -369,7 +372,8 @@ export class OverlayRenderer {
       options.steering ||
       options.pedal;
     const cockpit = isCockpit(options.telemetryStyle);
-    const bottomH = hasBottomHud ? Math.round((cockpit ? 228 : 180) * scale) : 0;
+    const reserved = options.mod?.spec.manifest.reservedBottom ?? (cockpit ? 228 : 180);
+    const bottomH = options.mod || hasBottomHud ? Math.round(reserved * scale) : 0;
     const frontH = outH - bottomH;
     const formula = options.telemetryStyle === 'formula';
     const mapW = options.map ? Math.round((formula ? 357 : roadster ? 330 : 410) * scale) : 0;
@@ -388,7 +392,7 @@ export class OverlayRenderer {
     const modern = options.telemetryStyle === 'strip' || options.telemetryStyle === 'cards';
     const signature = options.telemetryStyle === 'signature';
     const defaults: string[] =
-      formula || cockpit
+      formula || cockpit || options.mod
         ? []
         : signature
           ? Object.keys(SIGNATURE_WEIGHTS)
@@ -559,7 +563,7 @@ export class OverlayRenderer {
       qrPadR,
     } = this.computeTelemetryLayout(options, outW, outH);
     const rearCrop = options.rear_crop ? REAR_BOTTOM_CROP : 0;
-    const hasBottomHud = bottomH > 0;
+    const hasBottomHud = bottomH > 0 && !options.mod;
 
     // Clear background
     ctx.fillStyle = '#080b10';
@@ -790,6 +794,18 @@ export class OverlayRenderer {
         ? (options.cardPalette ?? DEFAULT_CARD_PALETTE)
         : undefined;
 
+    if (options.mod)
+      drawMod(
+        ctx,
+        options.mod,
+        telemetry,
+        baseDateStr,
+        currentTimeSec,
+        options,
+        decoder,
+        fps,
+        clip,
+      );
     // 2. Bottom HUD Bar
     if (hasBottomHud && isCockpit(options.telemetryStyle)) {
       drawCockpit(
