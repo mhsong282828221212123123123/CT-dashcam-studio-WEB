@@ -168,6 +168,87 @@ const radial = (c: Context, x: number, y: number, r: number, colors: string[]) =
   c.fill();
 };
 
+// The source art includes a stationary lens, two pink hotspots and a painted
+// steering pointer. Rebuild the visor and its two lips as one moving light source.
+const drawAxisEye = (c: Context, angle: number, steering: boolean) => {
+  const turn = steering ? Math.tanh(angle / 47) : 0;
+  const eye = 836 + 163 * turn;
+  const rise = turn * turn;
+  // Keep the metal edge and the opening separate so the reflected light catches
+  // the upper bevel and the narrower lower lip at different grazing angles.
+  plate(
+    c,
+    [748, 721, 768, 716, 904, 716, 925, 721, 1000, 728, 1027, 736, 648, 736, 691, 728],
+    '#261f19',
+  );
+  plate(
+    c,
+    [649, 735, 734, 725, 800, 720, 876, 720, 951, 725, 1026, 735, 1005, 740, 674, 740],
+    '#47392a',
+  );
+  plate(c, [616, 801, 1054, 801, 1045, 809, 961, 817, 711, 817, 623, 809], '#29211b');
+  plate(c, [622, 803, 1049, 803, 1045, 806, 933, 809, 740, 809, 625, 806], '#6a5746');
+  // Recessed steering scale, with its pointer constrained to the arc.
+  c.beginPath();
+  c.moveTo(673, 817);
+  c.lineTo(1000, 817);
+  c.quadraticCurveTo(836, 919, 673, 817);
+  c.fillStyle = '#110e0e';
+  c.fill();
+  c.beginPath();
+  c.moveTo(673, 817);
+  c.quadraticCurveTo(836, 921, 1000, 817);
+  c.lineWidth = 4;
+  c.strokeStyle = '#594d41';
+  c.stroke();
+  for (let i = -22; i <= 22; i++) {
+    const u = i / 22;
+    c.save();
+    c.translate(836 + u * 132, 856 - 25 * u * u);
+    c.rotate(-0.45 * u);
+    const length = i % 5 === 0 ? 12 : 7;
+    c.fillStyle = Math.abs(u - turn) < 0.09 && steering ? '#ffcf73' : '#88735e';
+    c.fillRect(-0.9, -length, 1.8, length);
+    c.restore();
+  }
+  if (steering) {
+    c.save();
+    c.translate(836 + 132 * turn, 856 - 25 * rise);
+    c.rotate(-0.45 * turn);
+    plate(c, [-3, 2, 0, -17 + 3 * rise, 3, 2], '#fff2ae');
+    c.restore();
+  }
+  plate(
+    c,
+    [608, 776, 637, 737, 750, 731, 922, 731, 1036, 737, 1067, 776, 1046, 803, 626, 803],
+    '#0c0911',
+  );
+  screen(c, 643, 769, 389, 3, 1, '#46122d');
+  const sheen = (y: number, width: number, height: number, slope: number, colors: string[]) => {
+    c.save();
+    c.translate(eye, y);
+    c.rotate(slope * turn);
+    c.scale(width, height);
+    radial(c, 0, 0, 1, colors);
+    c.restore();
+  };
+  c.save();
+  c.globalCompositeOperation = 'screen';
+  const spill = ['#ff188a99', '#ff007536', '#ff007500'];
+  const glint = ['#ffc2fa', '#ff37afdd', '#ff177d66', '#ff007700'];
+  const upper = 726 + 6 * rise,
+    lower = 806 - 1.2 * rise;
+  sheen(upper, 91, 20, 0.07, spill);
+  sheen(upper, 50, 6.5, 0.07, glint);
+  sheen(lower, 105, 17, -0.015, spill);
+  sheen(lower, 61, 4.8, -0.015, glint);
+  sheen(824 - 5 * rise, 75, 17, -0.08, ['#ff348746', '#ff148100']);
+  sheen(771, 92, 38, 0, ['#ff008790', '#ff008425', '#ff008400']);
+  c.restore();
+  radial(c, eye, 771, 49, ['#ffdcfa', '#ff1caa', '#ff008444', '#ff007700']);
+  radial(c, eye, 771, 27, ['#fff3ff', '#ff98d8', '#ff25aa', '#aa0753']);
+};
+
 type ArmorPose = ReturnType<typeof armorPose>;
 
 // A brief glint and a few hot flecks escape from each newly exposed seam.
@@ -195,7 +276,13 @@ const ignition = (c: Context, age: number, x: number, y: number, angle: number, 
   c.restore();
 };
 
-const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion) => {
+const armor = (
+  c: Context,
+  frame: Frame,
+  pose: ArmorPose,
+  motion: PegasusMotion,
+  compact: boolean,
+) => {
   const { shell, emitters } = frame;
   const glow = motion.light && emitters?.[motion.light];
   const region = (x: number, y: number, w: number, h: number, phase: number, active: boolean) => {
@@ -207,21 +294,23 @@ const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion)
     c.drawImage(glow, x, y, w, h, x, y, w, h);
     c.restore();
   };
-  // Rotate the two rigid rails about their sockets, behind the stationary dash.
-  c.save();
-  c.beginPath();
-  c.rect(0, 0, 1672, 644);
-  c.clip();
-  for (const side of [-1, 1]) {
-    const pivot = 836 + side * 726;
+  if (!compact) {
+    // Rotate the two rigid rails about their sockets, behind the stationary dash.
     c.save();
-    c.translate(pivot, 644);
-    c.rotate(side * 0.88 * (1 - pose.rail));
-    c.translate(-pivot, -644);
-    region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
+    c.beginPath();
+    c.rect(0, 0, 1672, 644);
+    c.clip();
+    for (const side of [-1, 1]) {
+      const pivot = 836 + side * 726;
+      c.save();
+      c.translate(pivot, 644);
+      c.rotate(side * 0.88 * (1 - pose.rail));
+      c.translate(-pivot, -644);
+      region(side < 0 ? 0 : 1532, 0, 140, 644, 0, pose.rail > 0);
+      c.restore();
+    }
     c.restore();
   }
-  c.restore();
   region(0, 644, 310, 297, 0.8, pose.rail > 0);
   region(310, 644, 1052, 198, 1.65, pose.center > 0);
   region(310, 842, 1052, 99, 1.65, pose.lower > 0);
@@ -278,7 +367,7 @@ const armor = (c: Context, frame: Frame, pose: ArmorPose, motion: PegasusMotion)
       const color = motion.light === 'green' ? '#36ff98' : '#ff3652';
       ignition(c, pose.frame - 5, 454, 861, 0, color);
       ignition(c, pose.frame - 11, 600, 759, 1.12, color);
-      ignition(c, pose.frame - 17, 35, 715, -0.7, color);
+      if (!compact) ignition(c, pose.frame - 17, 35, 715, -0.7, color);
     }
     c.restore();
   }
@@ -318,15 +407,24 @@ const drawPegasusYoke = (c: Context, yoke: HTMLImageElement, angle: number, ligh
   c.restore();
 };
 
-const drawMap = (c: Context, style: CockpitStyle, telemetry: TelemetryData, visible: boolean) => {
+const drawMap = (
+  c: Context,
+  style: CockpitStyle,
+  telemetry: TelemetryData,
+  visible: boolean,
+  compact: boolean,
+) => {
   const [x, y, w, h] =
     style === 'federation'
       ? [131, 763, 196, 131]
       : style === 'axis'
         ? [147, 752, 216, 160]
-        : [51, 727, 354, 166];
+        : compact
+          ? [51, 752, 354, 141]
+          : [51, 727, 354, 166];
   c.save();
-  if (style === 'pegasus') polygon(c, [52, 783, 107, 727, 334, 744, 405, 837, 353, 893, 99, 887]);
+  if (style === 'pegasus')
+    polygon(c, [52, 783, 107, y, 334, Math.max(y, 744), 405, 837, 353, 893, 99, 887]);
   else {
     c.beginPath();
     c.roundRect(x, y, w, h, style === 'axis' ? 23 : 15);
@@ -419,6 +517,54 @@ const dial = (c: Context, x: number, y: number, r: number) => {
   }
 };
 
+// The two four-camera layouts need a clear view all the way to the bottom of
+// the side feeds. Keep the original instrument sizes; only the center rises
+// above the camera boundary. Single-camera playback retains the full canopy.
+const clipCockpit = (c: Context, style: CockpitStyle) => {
+  const side = style === 'federation' ? 422 : style === 'axis' ? 572 : 468;
+  const bevel = side + 62;
+  polygon(c, [
+    0,
+    743,
+    side,
+    743,
+    bevel,
+    693,
+    695,
+    693,
+    723,
+    660,
+    949,
+    660,
+    977,
+    693,
+    1672 - bevel,
+    693,
+    1672 - side,
+    743,
+    1672,
+    743,
+    1672,
+    941,
+    0,
+    941,
+  ]);
+  c.clip();
+  return side;
+};
+
+const compactShell = (c: Context, shell: CanvasImageSource, style: CockpitStyle) => {
+  // Compress only the decorative crest, preserving dial and lens geometry.
+  const top = style === 'federation' ? 648 : 673;
+  c.drawImage(shell, 0, top, 1672, 717 - top, 0, 687, 1672, 30);
+  c.drawImage(shell, 0, 717, 1672, 224, 0, 717, 1672, 224);
+  if (style === 'axis') {
+    // Fit the crest into the remaining panel above the pedal readout.
+    c.drawImage(shell, 1361, 739, 42, 33, 1411, 747, 66, 30);
+    c.drawImage(shell, 1416, 716, 56, 57, 1432, 751, 24, 24);
+  }
+};
+
 export const drawCockpit = (
   c: Context,
   style: CockpitStyle,
@@ -445,12 +591,26 @@ export const drawCockpit = (
   c.save();
   c.translate(0, c.canvas.height - 941 * k);
   c.scale(k, k);
+  const compact = options.layout !== 'single';
+  const side = compact ? clipCockpit(c, style) : 0;
   screen(c, 0, 741, 1672, 200, 0, '#09101a');
   if (frame) {
-    if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion);
+    if (style === 'pegasus' && motion && pose) armor(c, frame, pose, motion, compact);
+    else if (compact) compactShell(c, frame.shell, style);
     else c.drawImage(frame.shell, 0, 0);
   }
-  drawMap(c, style, t, options.map);
+  if (compact) {
+    const trim = style === 'federation' ? '#394565' : style === 'axis' ? '#484431' : '#a6a6a6';
+    for (const x of [0, 1672 - side]) {
+      c.fillStyle = '#0a0b0f';
+      c.fillRect(x, 743, side, 8);
+      c.fillStyle = trim;
+      c.fillRect(x, 744, side, 5);
+      c.fillStyle = '#ffffff4d';
+      c.fillRect(x, 744, side, 1);
+    }
+  }
+  drawMap(c, style, t, options.map, compact);
   if (style === 'federation') {
     screen(c, 347, 782, 133, 41, 4, '#19130d');
     if (options.timestamp) {
@@ -503,16 +663,7 @@ export const drawCockpit = (
       text(c, date, 474, 801, 14, 130, amber);
       text(c, time, 474, 822, 22, 130, amber);
     }
-    plate(c, [600, 776, 637, 733, 1038, 733, 1077, 777, 1043, 816, 636, 816], '#100b16');
-    const eye = 836 + (options.steering ? Math.tanh(t.steering_deg / 47) * 163 : 0);
-    screen(c, 643, 770, 389, 4, 1, '#47102d');
-    radial(c, eye, 773, 53, ['#ffdcfa', '#ff1caa', '#ff008444', '#ff007700']);
-    radial(c, eye, 773, 27, ['#fff3ff', '#ff98d8', '#ff25aa', '#aa0753']);
-    c.save();
-    c.translate(836, 774);
-    c.rotate(-Math.tanh(t.steering_deg / 47) * 1.12);
-    if (options.steering) plate(c, [-2, 59, 0, 87, 2, 59], '#fff2ae');
-    c.restore();
+    drawAxisEye(c, t.steering_deg, options.steering);
     screen(c, 793, 881, 87, 53, 10, '#18130e');
     if (options.steering) drawSteeringWheel(c, 836, 907, t.steering_deg, 0.61, amber);
     screen(c, 703, 884, 76, 40, 6, '#21170e');
@@ -602,6 +753,11 @@ export const drawCockpit = (
     if (pose?.badge && motion?.light) {
       c.save();
       c.beginPath();
+      if (compact) {
+        c.translate(836, 696);
+        c.scale(0.88, 0.84);
+        c.translate(-836, -674);
+      }
       c.rect(710, 620, 252, 54);
       c.clip();
       c.translate(0, 37 * (1 - pose.badge));

@@ -131,6 +131,36 @@ describe('Pegasus armor', () => {
   });
 });
 
+describe('Axis mono-eye', () => {
+  it.each([
+    [-90, true],
+    [0, true],
+    [75, true],
+    [70, false],
+  ] as const)('aligns both reflections at %i degrees with steering %s', (angle, steering) => {
+    const translate = vi.fn();
+    const gradient = vi.fn(() => ({ addColorStop: vi.fn() }));
+    const context = new Proxy(
+      { canvas: { width: 1672, height: 941 }, translate, createRadialGradient: gradient },
+      { get: (obj, key) => Reflect.get(obj, key) ?? vi.fn() },
+    ) as unknown as CanvasRenderingContext2D;
+    drawCockpit(
+      context,
+      'axis',
+      { ...DEFAULT_TELEMETRY, steering_deg: angle },
+      '2026-12-14 00:00:00',
+      0,
+      { ...DEFAULT_RENDER_OPTIONS, map: false, qr: false, steering },
+      false,
+    );
+    const eye = 836 + 163 * Math.tanh(steering ? angle / 47 : 0);
+    expect(gradient).toHaveBeenCalledWith(eye, 771, 0, eye, 771, 27);
+    const highlights = translate.mock.calls.filter(([x]) => x === eye).map(([, y]) => y);
+    expect(highlights.some((y) => y >= 726 && y <= 732)).toBe(true);
+    expect(highlights.some((y) => y >= 804 && y <= 806)).toBe(true);
+  });
+});
+
 describe.each(['federation', 'axis', 'pegasus'] as const)('%s clock', (style) => {
   it('advances the recorded date at midnight and toggles both lines together', () => {
     const fillText = vi.fn();
