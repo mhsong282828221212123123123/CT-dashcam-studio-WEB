@@ -13,8 +13,14 @@ export const TELEMETRY_STYLES = [
   'roadster',
   'signature',
   'formula',
+  'federation',
+  'axis',
+  'pegasus',
 ] as const;
 export type TelemetryStyle = (typeof TELEMETRY_STYLES)[number];
+export type CockpitStyle = 'federation' | 'axis' | 'pegasus';
+export const isCockpit = (style?: TelemetryStyle): style is CockpitStyle =>
+  style === 'federation' || style === 'axis' || style === 'pegasus';
 
 export const driveModeLabel = (key: string, label: string, useNewLabels?: boolean) => {
   if (!useNewLabels) return label;

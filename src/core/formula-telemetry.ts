@@ -2,7 +2,13 @@ import { clamp } from 'es-toolkit';
 
 import { i18n } from '@/i18n';
 
-import { BOOST_THRESHOLDS, speedZone } from './formula-boost';
+import {
+  BOOST_THRESHOLDS,
+  DIAL_SECTORS,
+  DIAL_START_SEC,
+  redDialSegments,
+  speedZone,
+} from './formula-boost';
 import { OpenStreetMapTileLoader } from './map-loader';
 import { drawQRCode } from './qr-code';
 import { DEFAULT_TELEMETRY, type TelemetryData } from './sei-decoder';
@@ -42,7 +48,7 @@ export const drawFormulaTelemetry = (
   options: RenderOptions,
   scale: number,
   blink: boolean,
-  { progress, sweep }: { progress: number; sweep: number },
+  { progress, sweep, openingSec }: { progress: number; sweep: number; openingSec: number },
 ) => {
   if (!textures) return;
   const [materials, inserts] = textures;
@@ -352,7 +358,8 @@ export const drawFormulaTelemetry = (
 
   if (options.speed && progress > 0) {
     local(960, 916, 0, () => {
-      const lift = 0.6 + 0.4 * ease(progress);
+      const lock = ease((openingSec - 0.38) / 0.13) * ease((0.65 - openingSec) / 0.14);
+      const lift = 0.6 + 0.4 * ease(progress) + 0.075 * lock;
       c.scale(lift, lift);
       c.beginPath();
       c.arc(0, 0, 175, -pi / 2 - 0.982, -pi / 2 + 0.982);
@@ -387,16 +394,16 @@ export const drawFormulaTelemetry = (
               y = -radius * Math.cos(head);
             const trail = ramp(
               c.createLinearGradient(radius * Math.sin(tail), -radius * Math.cos(tail), x, y),
-              ['#1262ff00', '#137cff88', '#24eaff', '#f4ffff'],
+              ['#ff7e0000', '#ff940080', '#ffda37', '#ffffec'],
             );
-            glow('#009cff', 12 * scale, () => arc(radius, tail, head, trail, 4));
+            glow('#ffa200', 12 * scale, () => arc(radius, tail, head, trail, 4));
             arc(radius, tail, head, trail, 1.5);
             arc(radius + 6, tail, head * 0.94 + tail * 0.06, trail, 1);
             local(x, y, head, () => {
               c.globalAlpha *= ease((0.91 - sweep) / 0.25);
-              disk(0, 0, 24, rad(0, 0, 24, '#c8fcff', '#009bff66', '#0066ff00'));
+              disk(0, 0, 24, rad(0, 0, 24, '#fffbd4', '#ffb50066', '#ff8c0000'));
               c.scale(1, 0.075);
-              disk(0, 0, 38, rad(0, 0, 38, '#ffffff', '#79eeffa0', '#4aaeff00'));
+              disk(0, 0, 38, rad(0, 0, 38, '#ffffff', '#fff387a0', '#ff960000'));
             });
           });
         });
@@ -425,6 +432,47 @@ export const drawFormulaTelemetry = (
         c.drawImage(materials, 624, 18, 600, 611, -136.7, -139.1, 275, 277.7);
       else disk(0, 0, 135, glass);
       disk(0, 0, 119, rad(-28, -70, 192, '#10243822', '#07111b65', '#03081096'));
+      const remaining = redDialSegments(openingSec);
+      if (remaining > 0) {
+        c.save();
+        c.globalAlpha = ease((openingSec - DIAL_START_SEC) / 0.11);
+        const red = rad(0, 0, 116, '#130611', '#350613', '#920312', '#fd1e16', '#b90813');
+        disk(0, 0, 116, '#1d0a12');
+        const gap = 0.71;
+        const sector = (tau - gap) / DIAL_SECTORS;
+        c.save();
+        c.rotate(gap / 2);
+        for (let i = 0; i < remaining; i++) {
+          const a = Math.min(1, remaining - i) * sector;
+          if (a <= 0.012) break;
+          c.fillStyle = red;
+          c.beginPath();
+          c.arc(0, 0, 115, 0, a - 0.01);
+          c.arc(0, 0, 44, a - 0.01, 0, true);
+          c.closePath();
+          c.fill();
+          c.rotate(sector);
+        }
+        c.restore();
+        disk(0, 0, 73, rad(0, 0, 73, '#100d1a', '#100e19', '#240812', '#26050f00'));
+        const band = c.createLinearGradient(45, 0, 117, 0);
+        band.addColorStop(0, '#ff370000');
+        band.addColorStop(0.75, '#ff8400a0');
+        band.addColorStop(1, '#ffdf47');
+        for (const side of [-1, 1]) {
+          c.save();
+          c.scale(1, side);
+          poly([47, 32, 62, 33, 93, 12, 89, 25, 60, 43], band);
+          poly([36, 40, 60, 38, 93, 16, 92, 20, 60, 42, 39, 43], '#ffdd37');
+          c.restore();
+        }
+        c.beginPath();
+        c.arc(0, 0, 107, 0, tau);
+        c.strokeStyle = '#160519a8';
+        c.lineWidth = 18;
+        c.stroke();
+        c.restore();
+      }
       const start = -2.26,
         sweep = 4.52,
         angle = start + (sweep * Math.min(speed, 200)) / 200;

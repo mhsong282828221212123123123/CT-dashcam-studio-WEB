@@ -17,6 +17,9 @@ describe('Signature telemetry', () => {
       'roadster',
       'signature',
       'formula',
+      'federation',
+      'axis',
+      'pegasus',
     ]);
     expect(DEFAULT_RENDER_OPTIONS.telemetryStyle ?? 'classic').toBe('classic');
     const options = { ...signature, telemetryOrder: ['pedal', 'speed'] };

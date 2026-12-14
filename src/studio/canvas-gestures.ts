@@ -1,6 +1,7 @@
 import { clamp } from 'es-toolkit';
 
 import { OverlayRenderer } from '@/core/renderer';
+import { isCockpit } from '@/core/telemetry-style';
 
 import { getCanvas, renderFrame, restorePreviousLayout, showSingleCamera } from './playback';
 import { getStudio, setOption, setTelemetryOrder } from './store';
@@ -135,7 +136,8 @@ export const zoomCameraAt = (clientX: number, clientY: number) => {
   const { options, activeClip } = getStudio();
   const { frontH } = OverlayRenderer.computeTelemetryLayout(options, canvas.width, canvas.height);
   if (point.cy >= frontH) {
-    if (options.telemetryStyle !== 'formula') setTelemetryOrder(null);
+    if (options.telemetryStyle !== 'formula' && !isCockpit(options.telemetryStyle))
+      setTelemetryOrder(null);
     return;
   }
   if (options.layout === 'single') {

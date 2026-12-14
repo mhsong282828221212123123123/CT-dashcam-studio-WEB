@@ -4,6 +4,7 @@ import {
   BOOST_THRESHOLDS,
   boosterMotion,
   linkBoosterClips,
+  redDialSegments,
   speedZone,
 } from '../src/core/formula-boost';
 import { DEFAULT_RENDER_OPTIONS, OverlayRenderer } from '../src/core/renderer';
@@ -120,11 +121,46 @@ describe('Formula instruments', () => {
     linkBoosterClips(a, opening, b, 36);
     const next = sample([130]);
     expect(boosterMotion(next, 0, 36, 130, b).sweep).toBeCloseTo(0.6875);
-    expect(boosterMotion(next, 0.3, 36, 130, b)).toEqual({ progress: 1, sweep: 0 });
+    expect(boosterMotion(next, 0.3, 36, 130, b)).toMatchObject({ progress: 1, sweep: 0 });
+    expect(boosterMotion(next, 0.3, 36, 130, b).openingSec).toBeCloseTo(1);
     const c = clip('14-02-00');
     linkBoosterClips(b, next, c, 36);
-    expect(boosterMotion(next, 0.4, 36, 130, c)).toEqual({ progress: 1, sweep: 0 });
+    const continued = boosterMotion(next, 0.4, 36, 130, c);
+    expect(continued).toMatchObject({ progress: 1, sweep: 0 });
+    expect(redDialSegments(continued.openingSec)).toBe(26);
+    expect(redDialSegments(boosterMotion(next, 0.14, 36, 130, c).openingSec)).toBe(27);
     expect(boosterMotion(undefined, 0, 36, 130).sweep).toBe(0);
+  });
+  it('times the dial animation from the first opening, cancelling on retraction', () => {
+    const decoder = sample([119, 120, 112, 130, 99, 120, 99]);
+    const at = (s: number) => boosterMotion(decoder, s, 1, 0).openingSec;
+    expect(at(2.6)).toBeCloseTo(1.6);
+    expect(at(3.3)).toBeCloseTo(2.3);
+    expect(at(4.2)).toBe(0);
+    expect(at(5.5)).toBeCloseTo(0.5);
+    expect(at(6.1)).toBe(0);
+    expect(at(2.6)).toBeCloseTo(1.6);
+  });
+  it('expires one red sector per ten seconds after filling and never wraps', () => {
+    expect(redDialSegments(0)).toBe(0);
+    expect(redDialSegments(0.73)).toBeCloseTo(16);
+    expect(redDialSegments(0.85)).toBe(32);
+    for (let n = 1; n <= 32; n++) {
+      const boundary = 0.85 + n * 10;
+      expect(redDialSegments(boundary - 0.001)).toBe(33 - n);
+      expect(redDialSegments(boundary)).toBe(32 - n);
+    }
+    expect(redDialSegments(1000)).toBe(0);
+  });
+  it('counts through cruising and seeking, then refills only after a fresh opening', () => {
+    const decoder = sample([120, 100, 125, 99, 121]);
+    decoder.setSampleTimes(Float64Array.from([0, 5, 12, 25, 30]));
+    const at = (t: number) => redDialSegments(boosterMotion(decoder, t, 36, 0).openingSec);
+    expect(at(22)).toBe(30);
+    expect(at(11)).toBe(31);
+    expect(at(25)).toBe(0);
+    expect(at(31)).toBe(32);
+    expect(at(22)).toBe(30);
   });
   it('fills the 17 LEDs through yellow and red without cycling', () => {
     expect([99, 100, 139, 140, 200].map(speedZone)).toEqual([0, 1, 1, 2, 2]);

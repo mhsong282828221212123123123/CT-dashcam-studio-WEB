@@ -1,4 +1,5 @@
 // Ported & precisely matched to core/renderer.py (OverlayRenderer) using Canvas 2D
+import { drawCockpit } from './cockpit';
 import { boosterMotion } from './formula-boost';
 import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
@@ -11,6 +12,7 @@ import {
   ROADSTER_UNIT_WIDTH,
 } from './roadster-cockpit';
 import { drawSignatureTelemetry, SIGNATURE_WEIGHTS } from './signature-telemetry';
+import { pegasus } from './speed-transition';
 import { CLASSIC_COLORS, drawSteeringPath, smoothSteering } from './steering-path';
 import { drawStudioTelemetry } from './studio-telemetry';
 import {
@@ -19,6 +21,7 @@ import {
   DEFAULT_CARD_PALETTE,
   driveModeLabel,
   drawModernTelemetry,
+  isCockpit,
   type TelemetryStyle,
 } from './telemetry-style';
 
@@ -365,7 +368,8 @@ export class OverlayRenderer {
       options.turn_signal ||
       options.steering ||
       options.pedal;
-    const bottomH = hasBottomHud ? Math.round(180 * scale) : 0;
+    const cockpit = isCockpit(options.telemetryStyle);
+    const bottomH = hasBottomHud ? Math.round((cockpit ? 228 : 180) * scale) : 0;
     const frontH = outH - bottomH;
     const formula = options.telemetryStyle === 'formula';
     const mapW = options.map ? Math.round((formula ? 357 : roadster ? 330 : 410) * scale) : 0;
@@ -383,13 +387,14 @@ export class OverlayRenderer {
 
     const modern = options.telemetryStyle === 'strip' || options.telemetryStyle === 'cards';
     const signature = options.telemetryStyle === 'signature';
-    const defaults: string[] = formula
-      ? []
-      : signature
-        ? Object.keys(SIGNATURE_WEIGHTS)
-        : modern
-          ? ['speed', ...DEFAULT_TELEMETRY_ORDER.filter((key) => key !== 'speed')]
-          : DEFAULT_TELEMETRY_ORDER;
+    const defaults: string[] =
+      formula || cockpit
+        ? []
+        : signature
+          ? Object.keys(SIGNATURE_WEIGHTS)
+          : modern
+            ? ['speed', ...DEFAULT_TELEMETRY_ORDER.filter((key) => key !== 'speed')]
+            : DEFAULT_TELEMETRY_ORDER;
     const rawOrder = (signature ? options.signatureOrder : options.telemetryOrder) ?? defaults;
     const order = [...new Set(rawOrder.filter((k) => defaults.includes(k)))];
     for (const k of defaults) {
@@ -786,6 +791,26 @@ export class OverlayRenderer {
         : undefined;
 
     // 2. Bottom HUD Bar
+    if (hasBottomHud && isCockpit(options.telemetryStyle)) {
+      const change =
+        options.telemetryStyle === 'pegasus'
+          ? pegasus.transitionAt(decoder, currentTimeSec, fps, clip)
+          : undefined;
+      const opening = change
+        ? pegasus.progressAt(change, currentTimeSec)
+        : Number(!decoder?.sortedKeys.length && telemetry.speed_kmh > 100);
+      drawCockpit(
+        ctx,
+        options.telemetryStyle,
+        telemetry,
+        baseDateStr,
+        currentTimeSec,
+        options,
+        Math.floor(currentTimeSec * 3.5) % 2 === 0,
+        opening,
+      );
+      return;
+    }
     if (hasBottomHud && options.telemetryStyle === 'formula' && formulaReady()) {
       drawFormulaTelemetry(
         ctx,
@@ -797,7 +822,7 @@ export class OverlayRenderer {
         Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
         options.speed
           ? boosterMotion(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip)
-          : { progress: 0, sweep: 0 },
+          : { progress: 0, sweep: 0, openingSec: 0 },
       );
       return;
     }

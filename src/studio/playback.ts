@@ -2,12 +2,15 @@ import { clamp, delay } from 'es-toolkit';
 
 import { type ClipItem, ensureClipFiles } from '@/core/clip-scanner';
 import { rememberClipDuration } from '@/core/clip-timing';
+import { prepareCockpit } from '@/core/cockpit';
 import { CAMERA_KEYS, type CameraKey } from '@/core/constants';
 import { linkBoosterClips } from '@/core/formula-boost';
 import { prepareFormula, formulaReady } from '@/core/formula-telemetry';
 import { clampPlaybackSpeed } from '@/core/playback-speed';
 import { OverlayRenderer } from '@/core/renderer';
 import { BlobFileHandle, DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
+import { pegasus } from '@/core/speed-transition';
+import { isCockpit, type CockpitStyle } from '@/core/telemetry-style';
 import { isAndroid, isIOS, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
 import {
@@ -284,6 +287,7 @@ export const selectClip = async (clip: ClipItem) => {
     const previous = allClips()[clipPosition(clip.id) - 1];
     if (previous && clipDecoders.has(previous.id)) {
       linkBoosterClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
+      pegasus.linkClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
     }
     clipDecoders.clear();
     restartSeiWorker();
@@ -530,10 +534,21 @@ const tick = () => {
 };
 
 let loadingFormula = false;
+let previewCockpit: CockpitStyle | undefined;
 export const renderFrame = () => {
   if (!canvas) return;
   lastRenderWallMs = performance.now();
   const { activeClip, currentTimeSec, options } = getStudio();
+  const style = options.telemetryStyle;
+  if (!isCockpit(style)) previewCockpit = undefined;
+  else if (previewCockpit !== style) {
+    previewCockpit = style;
+    prepareCockpit(style)
+      .then(() => {
+        if (getStudio().options.telemetryStyle === style) renderFrame();
+      })
+      .catch((error: unknown) => console.warn('Cockpit texture unavailable', error));
+  }
   if (options.telemetryStyle === 'formula' && !formulaReady() && !loadingFormula) {
     loadingFormula = true;
     prepareFormula()

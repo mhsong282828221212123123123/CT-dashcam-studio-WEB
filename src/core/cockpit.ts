@@ -1,0 +1,477 @@
+import { clamp } from 'es-toolkit';
+
+import { i18n } from '@/i18n';
+
+import { OpenStreetMapTileLoader } from './map-loader';
+import { drawQRCode } from './qr-code';
+import { DEFAULT_TELEMETRY, type TelemetryData } from './sei-decoder';
+import {
+  type CockpitStyle,
+  drawSteeringWheel,
+  driveModeLabel,
+  TELEMETRY_FONT,
+  timestampParts,
+} from './telemetry-style';
+
+import type { RenderOptions } from './renderer';
+
+// Coordinates are in the native 1672 x 941 cockpit texture space.
+type Context = CanvasRenderingContext2D;
+type Frame = { shell: HTMLImageElement; closed?: HTMLCanvasElement };
+const frames = new Map<CockpitStyle, Frame>();
+const loading = new Map<CockpitStyle, Promise<void>>();
+
+const closedFrame = (shell: HTMLImageElement) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = shell.naturalWidth;
+  canvas.height = shell.naturalHeight;
+  const c = canvas.getContext('2d')!;
+  c.drawImage(shell, 0, 0);
+  // Change only the luminous seams, retaining neutral enamel and gold trim.
+  const pixels = c.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i],
+      g = data[i + 1],
+      b = data[i + 2];
+    if (r > g + 9 && b >= g - 12) {
+      data[i] = g;
+      data[i + 1] = r;
+      data[i + 2] = Math.max(b, g + 0.62 * (r - g));
+    }
+  }
+  c.putImageData(pixels, 0, 0);
+  return canvas;
+};
+
+export const prepareCockpit = (style: CockpitStyle) => {
+  const pending = loading.get(style);
+  if (pending) return pending;
+  const shell = new Image();
+  shell.src = import.meta.env.BASE_URL + 'models/cockpit-' + style + '.webp';
+  const ready = shell
+    .decode()
+    .then(() => {
+      frames.set(style, { shell, closed: style === 'pegasus' ? closedFrame(shell) : undefined });
+    })
+    .catch((error: unknown) => {
+      loading.delete(style);
+      throw error;
+    });
+  loading.set(style, ready);
+  return ready;
+};
+
+const polygon = (c: Context, points: number[]) => {
+  c.beginPath();
+  c.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+  c.closePath();
+};
+
+const plate = (c: Context, points: number[], color: string | CanvasGradient) => {
+  polygon(c, points);
+  c.fillStyle = color;
+  c.fill();
+};
+
+const screen = (c: Context, x: number, y: number, w: number, h: number, r = 5, bg = '#080e14') => {
+  c.fillStyle = bg;
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.fill();
+};
+
+const text = (
+  c: Context,
+  value: string,
+  x: number,
+  y: number,
+  size: number,
+  width: number,
+  color: string,
+  slant = false,
+) => {
+  c.save();
+  c.textBaseline = 'middle';
+  c.textAlign = 'center';
+  c.font = (slant ? 'italic 800 ' : '700 ') + size + 'px ' + TELEMETRY_FONT;
+  c.shadowColor = color + '66';
+  c.shadowBlur = 3;
+  c.fillStyle = color;
+  c.fillText(value, x, y, width);
+  c.restore();
+};
+
+const radial = (c: Context, x: number, y: number, r: number, colors: string[]) => {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+  c.fillStyle = g;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fill();
+};
+
+const armor = (c: Context, frame: Frame, p: number) => {
+  const { shell, closed } = frame;
+  if (!closed) return;
+  const draw = (image: CanvasImageSource) => {
+    // Retract each rail into its socket, leaving its lower edge attached.
+    const height = 644 * (0.22 + 0.78 * p);
+    c.drawImage(image, 0, 0, 140, 644, 0, 644 - height, 140, height);
+    c.drawImage(image, 1532, 0, 140, 644, 1532, 644 - height, 140, height);
+    c.drawImage(image, 0, 644, 1672, 297, 0, 644, 1672, 297);
+  };
+  if (p < 1) draw(closed);
+  if (p > 0) {
+    c.save();
+    c.globalAlpha = p;
+    draw(shell);
+    c.restore();
+  }
+  // Interlocking shutters slide away from the luminous core on both sides.
+  for (const side of [-1, 1]) {
+    c.save();
+    if (side === 1) {
+      c.translate(1672, 0);
+      c.scale(-1, 1);
+    }
+    const metal = c.createLinearGradient(0, 690, 0, 842);
+    ['#f4eff1', '#aaa7ae', '#d7d0d1', '#777580'].forEach((v, i) => metal.addColorStop(i / 3, v));
+    const slide = p * 86;
+    c.save();
+    polygon(c, [517, 701, 627, 703, 686, 840, 572, 830]);
+    c.clip();
+    c.translate(-slide, 0);
+    plate(c, [503, 701, 608, 706, 664, 844, 540, 819], '#29242a');
+    plate(c, [507, 700, 604, 706, 658, 838, 543, 818], metal);
+    plate(c, [521, 709, 602, 709, 627, 776, 595, 720], '#fff7fa');
+    plate(c, [526, 712, 552, 719, 594, 810, 641, 830, 586, 818], '#696875');
+    plate(c, [531, 711, 550, 717, 596, 808, 640, 827, 599, 802, 560, 718], '#f8f7ff85');
+    plate(c, [557, 724, 577, 727, 616, 809, 596, 798], '#5d5660');
+    for (let j = 0; j < 5; j++) {
+      const x = 563 + j * 6,
+        y = 733 + j * 13;
+      plate(c, [x, y, x + 14, y + 2, x + 17, y + 8, x + 3, y + 6], '#24232c');
+    }
+    plate(c, [588, 735, 598, 735, 631, 817, 624, 811], p > 0.5 ? '#ff324f' : '#42ffbd');
+    c.restore();
+    c.save();
+    polygon(c, [330, 884, 400, 842, 523, 842, 610, 941, 350, 941]);
+    c.clip();
+    c.translate(0, 98 * p);
+    const enamel = c.createLinearGradient(460, 845, 478, 943);
+    ['#fffaff', '#cbc6c9', '#b7b4bc', '#9d98a0'].forEach((v, i) => enamel.addColorStop(i / 3, v));
+    plate(c, [327, 904, 397, 845, 517, 845, 552, 909, 598, 930, 603, 954, 315, 954], '#342b33');
+    plate(c, [332, 905, 400, 848, 514, 848, 550, 912, 595, 933, 600, 954, 316, 954], enamel);
+    plate(c, [351, 893, 400, 848, 514, 848, 519, 856, 406, 856], '#f2eff2');
+    plate(c, [348, 898, 406, 856, 420, 859, 377, 903, 358, 934], '#827f87');
+    plate(c, [514, 848, 550, 912, 595, 933, 590, 946, 537, 920, 505, 856], '#75717a');
+    plate(
+      c,
+      [446, 858, 449, 858, 464, 886, 508, 896, 534, 944, 530, 944, 506, 898, 462, 888],
+      '#514853',
+    );
+    plate(c, [371, 916, 432, 916, 453, 945, 449, 945, 430, 919, 371, 919], '#4e4349');
+    for (let j = 0; j < 4; j++) {
+      const x = 405 + j * 8;
+      plate(c, [x, 887, x + 7, 878, x + 12, 878, x + 5, 887], '#568a81');
+    }
+    c.restore();
+    c.restore();
+  }
+};
+
+const drawMap = (c: Context, style: CockpitStyle, telemetry: TelemetryData, visible: boolean) => {
+  const [x, y, w, h] =
+    style === 'federation'
+      ? [131, 763, 196, 131]
+      : style === 'axis'
+        ? [147, 752, 216, 160]
+        : [51, 727, 354, 166];
+  c.save();
+  if (style === 'pegasus') polygon(c, [52, 783, 107, 727, 334, 744, 405, 837, 353, 893, 99, 887]);
+  else {
+    c.beginPath();
+    c.roundRect(x, y, w, h, style === 'axis' ? 23 : 15);
+  }
+  c.clip();
+  c.fillStyle = '#081117';
+  c.fillRect(x, y, w, h);
+  if (visible) {
+    const k = style === 'pegasus' ? 0.77 : 0.63;
+    c.save();
+    c.translate(x, y);
+    c.scale(k, k);
+    if (style !== 'pegasus' && typeof c.filter === 'string')
+      c.filter = 'grayscale(1) invert(1) brightness(1.75)';
+    OpenStreetMapTileLoader.drawMinimap(
+      c,
+      0,
+      0,
+      w / k,
+      h / k,
+      telemetry.lat,
+      telemetry.lon,
+      telemetry.heading,
+    );
+    c.restore();
+    if (style !== 'pegasus') {
+      c.save();
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = style === 'axis' ? '#66ff7d' : '#75ffd1';
+      c.fillRect(x, y, w, h);
+      c.restore();
+    }
+    if (telemetry.lat !== 0 || telemetry.lon !== 0) {
+      const cy = y + h - (style === 'pegasus' ? 17 : 10);
+      screen(c, x + w / 2 - 78, cy - 8, 156, 16, 2, '#040c16df');
+      text(c, '© OpenStreetMap contributors', x + w / 2, cy, 10, 150, '#e6f5ff');
+    }
+  }
+  c.restore();
+};
+
+const indicators = (
+  c: Context,
+  x: number,
+  y: number,
+  dist: number,
+  sz: number,
+  t: TelemetryData,
+  blink: boolean,
+) => {
+  for (const d of [-1, 1]) {
+    c.save();
+    c.translate(x + d * dist, y);
+    c.scale(sz * d, sz);
+    const lit = blink && (d < 0 ? t.left_blinker : t.right_blinker);
+    if (lit) {
+      c.shadowBlur = 9;
+      c.shadowColor = '#ffb322';
+    }
+    plate(c, [-17, -6, 0, -6, 0, -13, 18, 0, 0, 13, 0, 6, -17, 6], lit ? '#ffca48' : '#30353c');
+    c.strokeStyle = lit ? '#fff1ab' : '#81868b';
+    c.lineWidth = 1.2;
+    c.stroke();
+    c.restore();
+  }
+};
+
+const bars = (
+  c: Context,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  level: number,
+  color: string,
+) => {
+  const n = 10;
+  for (let i = 0; i < n; i++)
+    screen(c, x + (i * w) / n, y, w / n - 1.4, h, 1, level > i * 10 ? color : '#33383c');
+};
+
+const dial = (c: Context, x: number, y: number, r: number) => {
+  radial(c, x, y, r, ['#28211b', '#181717', '#100e0b']);
+  for (let i = -12; i <= 12; i++) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(i * 0.17);
+    screen(c, -0.9, -r + 2, 1.8, i % 3 === 0 ? 7 : 3, 0, '#f0cc94');
+    c.restore();
+  }
+};
+
+export const drawCockpit = (
+  c: Context,
+  style: CockpitStyle,
+  t: TelemetryData,
+  baseDate: string,
+  seconds: number,
+  options: RenderOptions,
+  blink: boolean,
+  opening: number,
+) => {
+  const frame = frames.get(style);
+  const k = c.canvas.width / 1672;
+  const present = t !== DEFAULT_TELEMETRY;
+  const speed = present ? String(Math.round(t.speed_kmh)) : '—';
+  const key = t.ap_mode === 'FSD ACTIVE' ? 'FSD' : t.ap_mode;
+  const mode = present && key ? driveModeLabel(key, key, options.newDriveModeLabels) : '—';
+  const [date, time] = timestampParts(baseDate, seconds);
+  const gas = clamp(t.accel_pct, 0, 100);
+  const brake = t.brake_applied || t.brake_pct > 0;
+  const amber = '#ffcf73',
+    cyan = '#62ebff',
+    white = '#edf6ff';
+  const p = opening * opening * (3 - 2 * opening);
+  c.save();
+  c.translate(0, c.canvas.height - 941 * k);
+  c.scale(k, k);
+  screen(c, 0, 741, 1672, 200, 0, '#09101a');
+  if (frame) {
+    if (style === 'pegasus') armor(c, frame, p);
+    else c.drawImage(frame.shell, 0, 0);
+  }
+  drawMap(c, style, t, options.map);
+  if (style === 'federation') {
+    screen(c, 347, 782, 133, 41, 4, '#19130d');
+    if (options.timestamp) {
+      text(c, date, 413, 792, 14, 126, amber);
+      text(c, time, 413, 812, 21, 126, amber);
+    }
+    dial(c, 617, 811, 78);
+    if (options.steering) {
+      for (let i = -2; i <= 2; i++) {
+        const a = i * 0.73;
+        text(
+          c,
+          String(Math.abs(i * 15)),
+          617 + Math.sin(a) * 59,
+          810 - Math.cos(a) * 57,
+          13,
+          26,
+          '#ffe1b2',
+        );
+      }
+      c.save();
+      c.translate(617, 817);
+      c.rotate(clamp(t.steering_deg / 30, -1, 1) * 1.46);
+      plate(c, [-4, 1, 0, -54, 4, 1], '#ff5b40');
+      c.restore();
+      drawSteeringWheel(c, 617, 845, t.steering_deg, 0.6, '#dfcba4');
+    }
+    screen(c, 743, 747, 223, 66, 5, '#211308');
+    if (options.speed) {
+      text(c, speed, 830, 781, 61, 138, amber);
+      text(c, 'km/h', 934, 792, 18, 53, amber);
+    }
+    screen(c, 774, 828, 160, 42, 4, '#181614');
+    if (options.turn_signal) indicators(c, 854, 848, 44, 1, t, blink);
+    dial(c, 1088, 811, 76);
+    if (options.pedal) {
+      text(c, 'ACC', 1088, 767, 16, 74, white);
+      bars(c, 1036, 782, 104, 13, gas, '#a7ff63');
+      text(c, 'BRK', 1088, 826, 16, 74, white);
+      bars(c, 1036, 841, 104, 13, brake ? 100 : 0, '#ff6244');
+    }
+    screen(c, 1284, 768, 244, 60, 4);
+    if (options.fsd) {
+      screen(c, 1301, 781, 199, 37, 6, '#153441');
+      text(c, mode, 1400, 801, 26, 186, cyan, true);
+    }
+  } else if (style === 'axis') {
+    screen(c, 405, 790, 137, 45, 4, '#18130d');
+    if (options.timestamp) {
+      text(c, date, 474, 801, 14, 130, amber);
+      text(c, time, 474, 822, 22, 130, amber);
+    }
+    plate(c, [600, 776, 637, 733, 1038, 733, 1077, 777, 1043, 816, 636, 816], '#100b16');
+    const eye = 836 + (options.steering ? Math.tanh(t.steering_deg / 47) * 163 : 0);
+    screen(c, 643, 770, 389, 4, 1, '#47102d');
+    radial(c, eye, 773, 53, ['#ffdcfa', '#ff1caa', '#ff008444', '#ff007700']);
+    radial(c, eye, 773, 27, ['#fff3ff', '#ff98d8', '#ff25aa', '#aa0753']);
+    c.save();
+    c.translate(836, 774);
+    c.rotate(-Math.tanh(t.steering_deg / 47) * 1.12);
+    if (options.steering) plate(c, [-2, 59, 0, 87, 2, 59], '#fff2ae');
+    c.restore();
+    screen(c, 793, 881, 87, 53, 10, '#18130e');
+    if (options.steering) drawSteeringWheel(c, 836, 907, t.steering_deg, 0.61, amber);
+    screen(c, 703, 884, 76, 40, 6, '#21170e');
+    screen(c, 891, 884, 76, 40, 6, '#21170e');
+    if (options.turn_signal) indicators(c, 835, 904, 94, 1, t, blink);
+    screen(c, 1078, 788, 169, 88, 9, '#1c130c');
+    if (options.speed) {
+      text(c, speed, 1145, 832, 54, 111, amber);
+      text(c, 'km/h', 1220, 855, 15, 46, amber);
+    }
+    screen(c, 1272, 785, 145, 76, 4, '#181c15');
+    if (options.pedal) {
+      text(c, 'ACC', 1300, 798, 15, 50, white);
+      bars(c, 1285, 808, 112, 10, gas, '#beff94');
+      text(c, 'BRK', 1300, 835, 15, 50, white);
+      bars(c, 1285, 845, 112, 10, brake ? 100 : 0, '#ff644c');
+    }
+    screen(c, 1431, 804, 117, 58, 6);
+    if (options.fsd) text(c, mode, 1489, 832, 25, 107, cyan);
+  } else {
+    const light = p > 0.5 ? '#ff4159' : '#43ffb0';
+    plate(c, [379, 769, 525, 769, 557, 838, 406, 838], '#101319');
+    if (options.timestamp) {
+      text(c, date, 459, 787, 17, 143, white, true);
+      text(c, time, 466, 816, 25, 142, white, true);
+    }
+    plate(c, [640, 722, 705, 680, 965, 680, 1031, 722, 966, 839, 707, 839], '#0e1016');
+    if (options.turn_signal) indicators(c, 836, 708, 32, 0.88, t, blink);
+    if (options.speed) {
+      text(c, speed, 815, 766, 73, 205, white, true);
+      text(c, 'km/h', 931, 781, 19, 58, white, true);
+      for (let i = 0; i < 28; i++) {
+        const q = (i / 27) * 2 - 1;
+        c.save();
+        c.translate(836 + 130 * q, 823 - 24 * Math.abs(q) ** 5);
+        c.rotate(-0.68 * q ** 5);
+        screen(c, -3.7, -6, 7.4, 11, 0.6, t.speed_kmh > (i * 200) / 28 ? light : '#353a40');
+        c.restore();
+      }
+    }
+    screen(c, 778, 855, 116, 86, 7);
+    if (options.steering) {
+      drawSteeringWheel(c, 836, 903, t.steering_deg, 0.7, white);
+      c.beginPath();
+      c.arc(836, 903, 39, -2.32, -0.82);
+      c.strokeStyle = light;
+      c.lineWidth = 5;
+      c.stroke();
+    }
+    plate(c, [1146, 770, 1558, 770, 1599, 793, 1551, 842, 1115, 839], '#0c0f14');
+    if (options.pedal) {
+      text(c, 'ACC', 1189, 791, 15, 43, white, true);
+      bars(c, 1222, 785, 107, 11, gas, cyan);
+      text(c, 'BRK', 1189, 817, 15, 43, white, true);
+      bars(c, 1222, 811, 107, 11, brake ? 100 : 0, '#ff535a');
+    }
+    if (options.fsd) {
+      const right = options.qr ? 1530 : 1563;
+      polygon(c, [
+        1379,
+        801,
+        1399,
+        779,
+        right - 17,
+        779,
+        right + 3,
+        801,
+        right - 17,
+        824,
+        1399,
+        824,
+      ]);
+      c.fillStyle = '#10232e';
+      c.fill();
+      c.strokeStyle = cyan;
+      c.lineWidth = 1.7;
+      c.stroke();
+      text(c, mode, (1379 + right) / 2, 803, 28, right - 1391, cyan, true);
+    }
+    if (p > 0) {
+      c.save();
+      c.globalAlpha = p;
+      c.translate(0, 32 * (1 - p));
+      plate(c, [687, 674, 725, 638, 947, 638, 985, 674], '#1a0b12');
+      c.strokeStyle = '#ff475d';
+      c.lineWidth = 2;
+      c.stroke();
+      text(c, i18n.t('hud_destroy_mode'), 836, 656, 20, 222, '#ffb4bb', true);
+      c.restore();
+    }
+  }
+  if (options.qr) {
+    screen(c, 1546, 811, 118, 128, 7, '#0a1019');
+    drawQRCode(c, 1552, 816, 106, { background: '#d5e0e6', text: '#090c15' });
+    text(c, 'CT Dashcam Studio', 1605, 931, 10, 112, '#becad3');
+  }
+  c.restore();
+};
