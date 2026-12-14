@@ -69,10 +69,11 @@ export const linkBoosterClips = (
     starts.delete(next);
     return;
   }
-  starts.set(next, { time: 0, opening: last.opening, start: progressAt(last, end) });
+  // Retain elapsed time too: the rim light fades after the gauge is fully raised.
+  starts.set(next, { ...last, time: last.time - end });
 };
 
-export const boosterProgress = (
+export const boosterMotion = (
   decoder: RealTeslaSEIDecoder | null | undefined,
   seconds: number,
   fps: number,
@@ -80,6 +81,10 @@ export const boosterProgress = (
   clip?: ClipItem,
 ) => {
   const last = transitionAt(decoder, seconds, fps, clip);
-  if (last) return progressAt(last, seconds);
-  return !decoder?.sortedKeys.length && speed >= 120 ? 1 : 0;
+  if (!last) return { progress: !decoder?.sortedKeys.length && speed >= 120 ? 1 : 0, sweep: 0 };
+  const elapsed = seconds - last.time;
+  return {
+    progress: progressAt(last, seconds),
+    sweep: last.opening && elapsed < 0.95 ? clamp((elapsed - 0.15) / 0.8, 0, 1) : 0,
+  };
 };

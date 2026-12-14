@@ -1,5 +1,5 @@
 // Ported & precisely matched to core/renderer.py (OverlayRenderer) using Canvas 2D
-import { boosterProgress } from './formula-boost';
+import { boosterMotion } from './formula-boost';
 import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
 import { drawQRCode } from './qr-code';
@@ -796,8 +796,8 @@ export class OverlayRenderer {
         scale,
         Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
         options.speed
-          ? boosterProgress(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip)
-          : 0,
+          ? boosterMotion(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip)
+          : { progress: 0, sweep: 0 },
       );
       return;
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   BOOST_THRESHOLDS,
-  boosterProgress,
+  boosterMotion,
   linkBoosterClips,
   speedZone,
 } from '../src/core/formula-boost';
@@ -10,6 +10,9 @@ import { DEFAULT_RENDER_OPTIONS, OverlayRenderer } from '../src/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '../src/core/sei-decoder';
 
 import type { ClipItem } from '../src/core/clip-scanner';
+
+const boosterProgress = (...args: Parameters<typeof boosterMotion>) =>
+  boosterMotion(...args).progress;
 
 const clip = (time: string, durationSec = 60): ClipItem => ({
   id: time,
@@ -95,6 +98,34 @@ describe('Formula instruments', () => {
     expect(boosterProgress(coasting, 0, 1, 110, later)).toBe(0);
   });
 
+  it('sweeps once per opening and never flashes while closing or cruising', () => {
+    const decoder = sample([119, 120, 130, 110, 99, 120]);
+    const at = (time: number) => boosterMotion(decoder, time, 1, 0);
+    expect(at(0.9).sweep).toBe(0);
+    expect(at(1.55).sweep).toBeCloseTo(0.5);
+    expect(at(1.8).progress).toBe(1);
+    expect(at(1.8).sweep).toBeGreaterThan(0);
+    expect(at(2.5).sweep).toBe(0);
+    expect(at(3.5).sweep).toBe(0);
+    expect(at(4.35).sweep).toBe(0);
+    expect(at(5.55).sweep).toBeCloseTo(0.5);
+    expect(at(1.55).sweep).toBeCloseTo(0.5);
+  });
+
+  it('carries the afterglow through a cut without restarting it', () => {
+    const a = clip('14-00-00');
+    const b = clip('14-01-00');
+    const opening = sample([119, 125]);
+    opening.setSampleTimes(Float64Array.from([0, 59.3]));
+    linkBoosterClips(a, opening, b, 36);
+    const next = sample([130]);
+    expect(boosterMotion(next, 0, 36, 130, b).sweep).toBeCloseTo(0.6875);
+    expect(boosterMotion(next, 0.3, 36, 130, b)).toEqual({ progress: 1, sweep: 0 });
+    const c = clip('14-02-00');
+    linkBoosterClips(b, next, c, 36);
+    expect(boosterMotion(next, 0.4, 36, 130, c)).toEqual({ progress: 1, sweep: 0 });
+    expect(boosterMotion(undefined, 0, 36, 130).sweep).toBe(0);
+  });
   it('fills the 17 LEDs through yellow and red without cycling', () => {
     expect([99, 100, 139, 140, 200].map(speedZone)).toEqual([0, 1, 1, 2, 2]);
     expect(

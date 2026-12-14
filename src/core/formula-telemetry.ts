@@ -42,7 +42,7 @@ export const drawFormulaTelemetry = (
   options: RenderOptions,
   scale: number,
   blink: boolean,
-  progress: number,
+  { progress, sweep }: { progress: number; sweep: number },
 ) => {
   if (!textures) return;
   const [materials, inserts] = textures;
@@ -361,6 +361,46 @@ export const drawFormulaTelemetry = (
       finish(rad(0, 0, 173, '#05080b', '#080a0e', '#0c1014', '#252930'));
       if (materials.naturalWidth)
         c.drawImage(materials, 7, 646, 1240, 482, -620 / 3, -219, 1240 / 3, 482 / 3);
+
+      if (sweep > 0 && sweep < 1) {
+        local(0, -18, 0, () => {
+          const travel = ease(sweep / 0.74);
+          const head = 1.09 * travel;
+          const tail = 1.09 * ease((sweep - 0.36) / 0.64);
+          c.globalCompositeOperation = 'lighter';
+          c.globalAlpha = ease(sweep / 0.15) * ease((1 - sweep) / 0.36);
+          c.lineCap = 'round';
+          mirror(() => {
+            const arc = (
+              radius: number,
+              start: number,
+              end: number,
+              paint: Paint,
+              width: number,
+            ) => {
+              c.beginPath();
+              c.arc(0, 0, radius, start - pi / 2, end - pi / 2);
+              finish(null, paint, width);
+            };
+            const radius = 191;
+            const x = radius * Math.sin(head),
+              y = -radius * Math.cos(head);
+            const trail = ramp(
+              c.createLinearGradient(radius * Math.sin(tail), -radius * Math.cos(tail), x, y),
+              ['#1262ff00', '#137cff88', '#24eaff', '#f4ffff'],
+            );
+            glow('#009cff', 12 * scale, () => arc(radius, tail, head, trail, 4));
+            arc(radius, tail, head, trail, 1.5);
+            arc(radius + 6, tail, head * 0.94 + tail * 0.06, trail, 1);
+            local(x, y, head, () => {
+              c.globalAlpha *= ease((0.91 - sweep) / 0.25);
+              disk(0, 0, 24, rad(0, 0, 24, '#c8fcff', '#009bff66', '#0066ff00'));
+              c.scale(1, 0.075);
+              disk(0, 0, 38, rad(0, 0, 38, '#ffffff', '#79eeffa0', '#4aaeff00'));
+            });
+          });
+        });
+      }
 
       BOOST_THRESHOLDS.forEach((threshold, i) =>
         local(0, 0, (i - 8) * 0.071, () => {
