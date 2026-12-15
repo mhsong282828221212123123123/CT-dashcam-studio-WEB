@@ -2,9 +2,12 @@ import { clamp } from 'es-toolkit';
 
 import type { ClipItem } from './clip-scanner';
 
+export let durationRevision = 0;
+
 /** Persist real media duration; scanner defaults are estimates, not export boundaries. */
 export const rememberClipDuration = (clip: ClipItem, duration: number): boolean => {
   if (!Number.isFinite(duration) || duration <= 0) return false;
+  if (clip.durationSec !== duration) durationRevision++;
   clip.durationSec = duration;
   return true;
 };

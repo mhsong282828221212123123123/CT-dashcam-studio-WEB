@@ -1,6 +1,7 @@
 import { clamp, memoize } from 'es-toolkit';
 import { toast } from 'sonner';
 
+import { durationRevision } from '@/core/clip-timing';
 import { i18n } from '@/i18n';
 
 import {
@@ -159,16 +160,33 @@ const formatClock = (ms: number) => {
     .join(':');
 };
 
+const counts = new WeakMap<
+  StudioState['folderGroups'],
+  { start: RangePoint; end: RangePoint; revision: number; count: number }
+>();
+const selectedCount = (state: StudioState, start: RangePoint, end: RangePoint) => {
+  const cached = counts.get(state.folderGroups);
+  if (
+    cached &&
+    cached.start === start &&
+    cached.end === end &&
+    cached.revision === durationRevision
+  )
+    return cached.count;
+  const count = buildTargetClipChain(state).length;
+  counts.set(state.folderGroups, { start, end, revision: durationRevision, count });
+  return count;
+};
 export const rangeSummary = (state: StudioState, t: TFunction): string => {
   const { activeClip, startPoint, endPoint, durationSec } = state;
   if (!activeClip) return t('range_unspecified');
   if (startPoint && endPoint) {
-    const chain = buildTargetClipChain(state);
+    const count = selectedCount(state, startPoint, endPoint);
     return t('range_specified', {
       0: formatClock(startPoint.absTimeMs),
       1: formatClock(endPoint.absTimeMs),
       2: ((endPoint.absTimeMs - startPoint.absTimeMs) / 1000).toFixed(1),
-      3: chain.length > 1 ? t('range_multi_files', { 0: chain.length }) : '',
+      3: count > 1 ? t('range_multi_files', { 0: count }) : '',
     });
   }
   if (startPoint) return t('range_need_out', { 0: formatClock(startPoint.absTimeMs) });

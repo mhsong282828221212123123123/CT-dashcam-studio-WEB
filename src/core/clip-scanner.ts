@@ -1,5 +1,3 @@
-import { clamp } from 'es-toolkit';
-
 import { i18n } from '@/i18n';
 
 // Ported & adapted from ui/main_window.py (scan_and_populate_tree)
@@ -247,10 +245,14 @@ export const groupFilesIntoClips = async (
   >();
 
   const total = files.length;
-  // 소량(10~50개)부터 대용량까지 매끄러운 실시간 % 진행도 표시를 위한 가변 청크 크기
-  const CHUNK_SIZE = clamp(Math.floor(total / 10), 5, 25);
+  let deadline = performance.now() + 6;
 
   for (let i = 0; i < total; i++) {
+    if (i > 0 && i % 32 === 0 && performance.now() >= deadline) {
+      onProgress?.(i, total, mapByFolderAndTimestamp.size);
+      await yieldToCompositor();
+      deadline = performance.now() + 6;
+    }
     const item = files[i];
     if (!item) continue;
 
@@ -306,15 +308,8 @@ export const groupFilesIntoClips = async (
         groupEntry.camHandles[camKey] = handleObj;
       }
     }
-
-    if ((i + 1) % CHUNK_SIZE === 0 || i === total - 1) {
-      if (onProgress) {
-        onProgress(i + 1, total, mapByFolderAndTimestamp.size);
-      }
-      // iOS 및 모바일 브라우저에 페인트 프레임을 양보하여 진행도 UI가 실시간으로 갱신되도록 보장
-      await yieldToCompositor();
-    }
   }
+  onProgress?.(total, total, mapByFolderAndTimestamp.size);
 
   // Group into FolderGroups
   const folderMap = new Map<string, ClipItem[]>();
@@ -426,6 +421,7 @@ export const scanFileSystemDirectory = async (
 ): Promise<ScannedFileItem[]> => {
   const items: ScannedFileItem[] = [];
   let scannedDirs = 0;
+  let deadline = performance.now() + 6;
 
   const traverse = async (handle: FileSystemDirectoryHandle, currentPath: string) => {
     if (/EncryptedClips/i.test(handle.name) || /EncryptedClips/i.test(currentPath)) {
@@ -471,12 +467,11 @@ export const scanFileSystemDirectory = async (
       });
     }
 
-    if (onProgress) {
-      onProgress(items.length, scannedDirs);
+    if (performance.now() >= deadline) {
+      onProgress?.(items.length, scannedDirs);
+      await yieldToCompositor();
+      deadline = performance.now() + 6;
     }
-
-    // 모바일 브라우저 및 안드로이드/iOS에서 실시간 파일 카운트 갱신이 화면에 그려지도록 프레임 양보
-    await yieldToCompositor();
 
     for (const dirEntry of dirEntries) {
       const dirPath = currentPath ? `${currentPath}/${dirEntry.name}` : dirEntry.name;
@@ -487,5 +482,6 @@ export const scanFileSystemDirectory = async (
   const rootPath =
     dirHandle.name && !dirHandle.name.includes(':') && dirHandle.name !== '/' ? dirHandle.name : '';
   await traverse(dirHandle, rootPath);
+  onProgress?.(items.length, scannedDirs);
   return items;
 };

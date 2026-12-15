@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import {
   formatFolderGroup,
   groupFilesIntoClips,
+  isTeslaCamVideo,
   scanFileSystemDirectory,
   type ScannedFileItem,
   yieldToCompositor,
@@ -205,7 +206,18 @@ export const openDirectoryPicker = async (): Promise<boolean> => {
   }
 };
 
-const readEntry = async (entry: FileSystemEntry, path: string, files: File[]): Promise<void> => {
+const readEntry = async (
+  entry: FileSystemEntry,
+  path: string,
+  files: File[],
+  id: number,
+): Promise<void> => {
+  if (id !== generation) return;
+  if (/EncryptedClips/i.test(entry.name)) {
+    notifyEncryptedClips();
+    return;
+  }
+  if (entry.isFile && !isTeslaCamVideo(entry.name)) return;
   if (entry.isFile) {
     const file = await new Promise<File>((resolve, reject) =>
       (entry as FileSystemFileEntry).file(resolve, reject),
@@ -224,18 +236,20 @@ const readEntry = async (entry: FileSystemEntry, path: string, files: File[]): P
       reader.readEntries(resolve, reject),
     );
     if (batch.length === 0) return;
-    for (const child of batch) await readEntry(child, childPath, files);
+    for (const child of batch) await readEntry(child, childPath, files, id);
   }
 };
 
 export const loadDroppedItems = async (items: DataTransferItemList) => {
   const id = beginLoad();
   hideLoadProgress();
+  encryptedNotified = false;
   const dropped = Array.from(items, (item) => item.webkitGetAsEntry() ?? item.getAsFile());
   const files: File[] = [];
   for (const item of dropped) {
     if (item instanceof File) files.push(item);
-    else if (item) await readEntry(item, '', files);
+    else if (item) await readEntry(item, '', files, id);
   }
+  if (id === generation && !files.length && dropped.length) toast(i18n.t('empty_no_clips'));
   await loadFiles(files, id);
 };
