@@ -1,6 +1,6 @@
 import { For, Show } from '@jellybrick/react-solid-flow';
 import { useGesture } from '@use-gesture/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Fade } from '@/components/atoms/fade';
@@ -32,7 +32,7 @@ import {
 } from '@/studio/canvas-gestures';
 import { chooseCamera, chooseLayout, isPillar, LAYOUTS } from '@/studio/layout-choices';
 import { loadDroppedItems } from '@/studio/loading';
-import { attachCanvas } from '@/studio/playback';
+import { attachCanvas, togglePlay } from '@/studio/playback';
 import { resetRange, setInPoint, setOutPoint } from '@/studio/range';
 import { getStudio, hasPillarCameras, setTelemetryOrder, useStudio } from '@/studio/store';
 
@@ -146,7 +146,14 @@ export const PlayerViewport = ({ className }: { className?: string }) => {
   const empty = useStudio((state) => state.activeClip === null);
   const [dropping, setDropping] = useState(false);
   const [cursor, setCursor] = useState<'default' | 'grab' | 'grabbing'>('default');
-  const lastTap = useRef({ time: 0, x: 0, y: 0 });
+  const pendingTap = useRef<{ timer: number; x: number; y: number } | null>(null);
+  useEffect(
+    () => () => {
+      if (pendingTap.current) window.clearTimeout(pendingTap.current.timer);
+      pendingTap.current = null;
+    },
+    [],
+  );
 
   const bind = useGesture<{ drag: PointerEvent }>({
     onDragStart: ({ xy: [x, y] }) => {
@@ -161,20 +168,47 @@ export const PlayerViewport = ({ className }: { className?: string }) => {
       const point = toCanvasPoint(x, y);
       if (point) dragTelemetryColumn(point.cx, point.cy);
     },
-    onDragEnd: ({ event, xy: [x, y] }) => {
+    onDragEnd: ({ event, xy: [x, y], distance, elapsedTime, canceled }) => {
       if (getStudio().options.draggingCol) {
         setDraggingColumn(null);
         setCursor('default');
       }
-      if (event.pointerType !== 'touch') return;
-      const now = performance.now();
-      const previous = lastTap.current;
-      if (now - previous.time < 350 && Math.hypot(x - previous.x, y - previous.y) < 30) {
-        zoomCameraAt(x, y);
-        lastTap.current = { time: 0, x: 0, y: 0 };
+      const { activeClip, isPlaying, exportProgress } = getStudio();
+      if (
+        !activeClip ||
+        exportProgress ||
+        canceled ||
+        event.type !== 'pointerup' ||
+        !event.isPrimary ||
+        event.button !== 0 ||
+        elapsedTime > 500 ||
+        Math.hypot(...distance) > (event.pointerType === 'mouse' ? 5 : 12)
+      )
         return;
+      const previous = pendingTap.current;
+      if (previous) {
+        window.clearTimeout(previous.timer);
+        pendingTap.current = null;
+        if (Math.hypot(x - previous.x, y - previous.y) < 30) {
+          zoomCameraAt(x, y);
+          return;
+        }
       }
-      lastTap.current = { time: now, x, y };
+      const timer = window.setTimeout(
+        () => {
+          pendingTap.current = null;
+          const current = getStudio();
+          if (
+            current.activeClip === activeClip &&
+            current.isPlaying === isPlaying &&
+            !current.dialog &&
+            !current.loadProgress
+          )
+            togglePlay();
+        },
+        event.pointerType === 'mouse' ? 280 : 350,
+      );
+      pendingTap.current = { timer, x, y };
     },
     onPointerMove: ({ event }) => {
       if (getStudio().options.draggingCol) return;
@@ -210,7 +244,6 @@ export const PlayerViewport = ({ className }: { className?: string }) => {
           style={{ cursor }}
           className={cn('size-full touch-none object-contain', empty && 'invisible')}
           {...bind()}
-          onDoubleClick={(event) => zoomCameraAt(event.clientX, event.clientY)}
         />
         <Show when={empty}>
           <EmptyStage />

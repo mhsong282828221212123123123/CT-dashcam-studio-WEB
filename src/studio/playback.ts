@@ -462,7 +462,9 @@ export const seekRelative = (deltaSec: number) => seekTo(getStudio().currentTime
 export const prevClip = async () => {
   const { activeClip } = getStudio();
   if (isExporting() || !activeClip) return;
-  const previous = allClips()[clipPosition(activeClip.id) - 1];
+  const index = clipPosition(activeClip.id);
+  if (index === 0) return seekTo(0);
+  const previous = allClips()[index - 1];
   if (previous) await selectClip(previous);
 };
 

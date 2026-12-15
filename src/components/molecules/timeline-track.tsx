@@ -1,6 +1,5 @@
 import { offset, shift, useFloating } from '@floating-ui/react-dom';
 import { Show } from '@jellybrick/react-solid-flow';
-import { useGesture } from '@use-gesture/react';
 import { clamp } from 'es-toolkit';
 import { useRef, useState } from 'react';
 
@@ -49,20 +48,10 @@ export const TimelineTrack = ({
     return ratio;
   };
 
-  const bind = useGesture(
-    {
-      onDrag: ({ last, xy: [x] }) => {
-        if (last) return;
-        const ratio = ratioAt(x);
-        if (ratio !== null) onSeek(ratio);
-      },
-      onPointerMove: ({ event }) => {
-        if (event.pointerType === 'mouse') setHoverRatio(ratioAt(event.clientX));
-      },
-      onPointerLeave: () => setHoverRatio(null),
-    },
-    { drag: { enabled: !disabled, preventDefault: true, pointer: { keys: false } } },
-  );
+  const seekAt = (clientX: number) => {
+    const ratio = ratioAt(clientX);
+    if (ratio !== null && !disabled) onSeek(ratio);
+  };
 
   return (
     <div
@@ -78,7 +67,24 @@ export const TimelineTrack = ({
         'group/track flex h-6 cursor-pointer touch-none items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary',
         className,
       )}
-      {...bind()}
+      onPointerDown={(event) => {
+        if (disabled || !event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        seekAt(event.clientX);
+      }}
+      onPointerMove={(event) => {
+        if (!event.isPrimary) return;
+        const ratio = ratioAt(event.clientX);
+        if (event.pointerType === 'mouse') setHoverRatio(ratio);
+        if (!disabled && ratio !== null && event.currentTarget.hasPointerCapture(event.pointerId))
+          onSeek(ratio);
+      }}
+      onPointerUp={(event) => {
+        if (event.isPrimary && event.currentTarget.hasPointerCapture(event.pointerId))
+          seekAt(event.clientX);
+      }}
+      onPointerLeave={() => setHoverRatio(null)}
     >
       <div
         ref={trackRef}
