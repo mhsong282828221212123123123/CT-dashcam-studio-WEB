@@ -5,6 +5,7 @@ import { drawFormulaTelemetry, formulaReady } from './formula-telemetry';
 import { OpenStreetMapTileLoader } from './map-loader';
 import { drawMod } from './mod/render';
 import { pegasusMotion } from './overlay-transition';
+import { previewAssetReady } from './preview-assets';
 import { drawQRCode } from './qr-code';
 import { correctRearFrame } from './rear-correction';
 import {
@@ -132,6 +133,7 @@ export class OverlayRenderer {
       img.src = `${baseUrl.endsWith('/') ? baseUrl : baseUrl + '/'}models/steering_hud.png`;
       img.onload = () => {
         this.steeringImg = img;
+        previewAssetReady();
       };
     }
   }

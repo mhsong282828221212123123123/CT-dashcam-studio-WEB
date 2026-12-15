@@ -6,8 +6,10 @@ import { prepareCockpit } from '@/core/cockpit';
 import { CAMERA_KEYS, type CameraKey } from '@/core/constants';
 import { linkBoosterClips } from '@/core/formula-boost';
 import { prepareFormula, formulaReady } from '@/core/formula-telemetry';
+import { OpenStreetMapTileLoader } from '@/core/map-loader';
 import { linkPegasusClips } from '@/core/overlay-transition';
 import { clampPlaybackSpeed } from '@/core/playback-speed';
+import { onPreviewAsset } from '@/core/preview-assets';
 import { OverlayRenderer } from '@/core/renderer';
 import { BlobFileHandle, DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
 import { isCockpit, type CockpitStyle } from '@/core/telemetry-style';
@@ -22,6 +24,7 @@ import {
   type LayoutName,
   openDialog,
   setStudio,
+  useStudio,
 } from './store';
 import { createTelemetryAnalysis } from './telemetry-analysis';
 
@@ -35,7 +38,20 @@ const telemetryAnalysis = createTelemetryAnalysis();
 let loadSeq = 0;
 let isSelectingClip = false;
 let lastSyncCheckMs = 0;
-let lastRenderWallMs = 0;
+let frame: number | undefined;
+let dirty = false;
+const schedule = () => {
+  if (canvas && frame === undefined)
+    frame = requestAnimationFrame(() => {
+      frame = undefined;
+      tick();
+      if (getStudio().isPlaying && !isExporting()) schedule();
+    });
+};
+export const renderFrame = () => {
+  dirty = true;
+  schedule();
+};
 let previousLayout: LayoutName = 'front-focus';
 
 const playbackSpeed = () => clampPlaybackSpeed(getStudio().options.playbackSpeed);
@@ -86,13 +102,29 @@ export const mountVideoPool = (container: HTMLElement | null) => {
 export const attachCanvas = (element: HTMLCanvasElement | null) => {
   if (!element) return;
   canvas = element;
-  const loop = () => {
-    tick();
-    frame = requestAnimationFrame(loop);
-  };
-  let frame = requestAnimationFrame(loop);
+  const unsubscribe = useStudio.subscribe((state, previous) => {
+    if (
+      state.options !== previous.options ||
+      state.activeClip !== previous.activeClip ||
+      state.isPlaying !== previous.isPlaying ||
+      (!state.isPlaying && state.currentTimeSec !== previous.currentTimeSec)
+    )
+      renderFrame();
+  });
+  const off = onPreviewAsset(renderFrame);
+  const online = () => OpenStreetMapTileLoader.resetRetries();
+  window.addEventListener('online', online);
+  document.fonts?.addEventListener('loadingdone', renderFrame);
+  element.addEventListener('contextrestored', renderFrame);
+  renderFrame();
   return () => {
-    cancelAnimationFrame(frame);
+    unsubscribe();
+    off();
+    window.removeEventListener('online', online);
+    document.fonts?.removeEventListener('loadingdone', renderFrame);
+    element.removeEventListener('contextrestored', renderFrame);
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
     canvas = null;
   };
 };
@@ -160,7 +192,7 @@ const startBackgroundTelemetry = (clip: ClipItem, generation: number) => {
     (decoder) => {
       if (decoder) clipDecoders.set(clip.id, decoder);
       setStudio({ seiProgress: null });
-      if (!getStudio().isPlaying) renderFrame();
+      renderFrame();
     },
   );
 };
@@ -219,6 +251,8 @@ export const selectClip = async (clip: ClipItem) => {
   isSelectingClip = true;
   const seq = ++loadSeq;
   try {
+    const previousClip = getStudio().activeClip;
+    const previousFile = previousClip?.cams.front;
     telemetryAnalysis.cancel();
     setStudio({ activeClip: clip, seiProgress: null });
     await ensureClipFiles(clip);
@@ -233,7 +267,9 @@ export const selectClip = async (clip: ClipItem) => {
         motion.linkClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
       linkPegasusClips(previous, clipDecoders.get(previous.id), clip, SOURCE_FPS);
     }
-    clipDecoders.clear();
+    const reuse =
+      previousClip === clip && previousFile === clip.cams.front && clipDecoders.has(clip.id);
+    if (!reuse) clipDecoders.clear();
 
     const ios = isIOS();
     const android = isAndroid();
@@ -318,7 +354,7 @@ export const selectClip = async (clip: ClipItem) => {
 
     if (seq !== loadSeq) return;
     setStudio({ currentTimeSec: 0 });
-    startBackgroundTelemetry(clip, seq);
+    if (!reuse) startBackgroundTelemetry(clip, seq);
     renderFrame();
   } finally {
     if (seq === loadSeq) isSelectingClip = false;
@@ -448,7 +484,7 @@ const tick = () => {
     for (const video of getActiveVideos()) if (!video.paused) video.pause();
     return;
   }
-  const { isPlaying, durationSec, options } = getStudio();
+  const { isPlaying, durationSec, currentTimeSec } = getStudio();
   const master = getMasterVideo();
   if (!isPlaying || !master || master.paused || master.ended) {
     if (isPlaying) handleMasterEnded();
@@ -464,23 +500,27 @@ const tick = () => {
     setStudio({ currentTimeSec: master.currentTime });
     handleMasterEnded();
   } else {
-    setStudio({ currentTimeSec: master.currentTime });
+    const time = master.currentTime;
+    if (currentTimeSec !== time) {
+      setStudio({ currentTimeSec: time });
+      dirty = true;
+    }
     const now = performance.now();
     if (now - lastSyncCheckMs >= 250) {
       lastSyncCheckMs = now;
       syncSecondaryVideos(master);
     }
   }
-  if (isPlaying || options.draggingCol || performance.now() - lastRenderWallMs >= 120) {
-    renderFrame();
+  if (dirty) {
+    dirty = false;
+    paintFrame();
   }
 };
 
 let loadingFormula = false;
 let previewCockpit: CockpitStyle | undefined;
-export const renderFrame = () => {
+const paintFrame = () => {
   if (!canvas) return;
-  lastRenderWallMs = performance.now();
   const { activeClip, currentTimeSec, options } = getStudio();
   const style = options.telemetryStyle;
   if (!isCockpit(style)) previewCockpit = undefined;

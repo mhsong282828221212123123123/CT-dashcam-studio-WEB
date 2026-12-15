@@ -54,6 +54,7 @@ export const QR_MATRIX: readonly string[] = [
  * Draws the brand QR code on the canvas with exact integer-pixel snapping.
  * Optional theme colors apply to both the modules and the quiet zone.
  */
+let cached: { size: number; themed: boolean; path: Path2D } | undefined;
 export const drawQRCode = (
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -76,19 +77,37 @@ export const drawQRCode = (
   const end = colors ? Math.round : Math.ceil;
 
   ctx.fillStyle = colors?.text ?? '#000000';
-  for (let r = 0; r < numModules; r++) {
-    const row = QR_MATRIX[r];
-    for (let c = 0; c < numModules; c++) {
-      if (row[c] === '1') {
-        const mx = start(ix + c * cellSize);
-        const my = start(iy + r * cellSize);
-        const mw = end(ix + (c + 1) * cellSize) - mx;
-        const mh = end(iy + (r + 1) * cellSize) - my;
-        ctx.fillRect(mx, my, mw, mh);
+  const transform = ctx.getTransform?.();
+  const batch = typeof Path2D !== 'undefined' && transform?.isIdentity;
+  if (batch && cached?.size === isize && cached.themed === Boolean(colors)) {
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.fill(cached.path);
+    ctx.restore();
+  } else {
+    const path = batch ? new Path2D() : undefined;
+    for (let r = 0; r < numModules; r++) {
+      const row = QR_MATRIX[r];
+      for (let c = 0; c < numModules; c++) {
+        if (row[c] === '1') {
+          const mx = start(ix + c * cellSize);
+          const my = start(iy + r * cellSize);
+          const mw = end(ix + (c + 1) * cellSize) - mx;
+          const mh = end(iy + (r + 1) * cellSize) - my;
+          if (path) path.rect(mx - ix, my - iy, mw, mh);
+          else ctx.fillRect(mx, my, mw, mh);
+        }
       }
     }
-  }
 
+    if (path) {
+      cached = { size: isize, themed: Boolean(colors), path };
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.fill(path);
+      ctx.restore();
+    }
+  }
   if (!colors) {
     ctx.strokeStyle = '#52463c';
     ctx.lineWidth = Math.max(1, Math.round(isize / 64));

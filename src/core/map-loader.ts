@@ -1,11 +1,18 @@
 // Ported from core/map_loader.py (OpenStreetMapTileLoader)
 import { i18n } from '@/i18n';
 
+import { previewAssetReady } from './preview-assets';
+
 export class OpenStreetMapTileLoader {
   private static readonly maxCachedTiles = 96;
   private static tileCache: Map<string, HTMLImageElement> = new Map();
   private static pendingFetches: Map<string, Promise<HTMLImageElement | null>> = new Map();
 
+  private static retries = new Map<string, { until: number; delay: number }>();
+  static resetRetries() {
+    this.retries.clear();
+    previewAssetReady();
+  }
   static latLonToTile(lat: number, lon: number, zoom: number): { x: number; y: number } {
     const latRad = (lat * Math.PI) / 180;
     const n = Math.pow(2, zoom);
@@ -35,6 +42,8 @@ export class OpenStreetMapTileLoader {
       return this.pendingFetches.get(key)!;
     }
 
+    const retry = this.retries.get(key);
+    if (retry && retry.until > performance.now()) return null;
     const fetchPromise = (async () => {
       try {
         const url = `https://tile.openstreetmap.org/${zoom}/${tileX}/${tileY}.png`;
@@ -45,13 +54,24 @@ export class OpenStreetMapTileLoader {
           img.onerror = () => reject(new Error('Tile load error'));
           img.src = url;
         });
+        this.retries.delete(key);
         this.tileCache.set(key, img);
         if (this.tileCache.size > this.maxCachedTiles) {
           const oldest = this.tileCache.keys().next().value;
           if (oldest !== undefined) this.tileCache.delete(oldest);
         }
+        previewAssetReady();
         return img;
       } catch {
+        const delay = Math.min(30000, (retry?.delay ?? 500) * 2);
+        if (this.retries.size >= this.maxCachedTiles)
+          this.retries.delete(this.retries.keys().next().value!);
+        const failure = { until: performance.now() + delay, delay };
+        this.retries.set(key, failure);
+        if (typeof window !== 'undefined' && navigator.onLine)
+          setTimeout(() => {
+            if (this.retries.get(key) === failure) previewAssetReady();
+          }, delay + 1);
         return null;
       } finally {
         this.pendingFetches.delete(key);

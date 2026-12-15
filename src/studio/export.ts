@@ -161,7 +161,15 @@ export const startExport = async ({ confirmed = false } = {}) => {
       resolutionName: resolution,
       options,
       signal,
-      onProgress: (pct, segment, totalSegments) =>
+      onProgress: (pct, segment, totalSegments) => {
+        const { exportProgress, exportStatus } = getStudio();
+        if (
+          exportStatus?.key === 'status_encoding' &&
+          exportProgress?.pct === pct &&
+          exportProgress.segment === segment &&
+          exportProgress.totalSegments === totalSegments
+        )
+          return;
         setStudio((current) => ({
           exportProgress: current.exportProgress && {
             ...current.exportProgress,
@@ -173,7 +181,8 @@ export const startExport = async ({ confirmed = false } = {}) => {
             key: 'status_encoding',
             params: { 0: pct, 1: segment, 2: totalSegments },
           },
-        })),
+        }));
+      },
     });
 
     signal.throwIfAborted();

@@ -26,3 +26,24 @@ it('keeps recent map tiles and releases older ones on long drives', async () => 
     vi.unstubAllGlobals();
   }
 });
+it('backs off failed tiles and retries when connectivity returns', async () => {
+  let loads = 0;
+  class Tile {
+    onerror?: () => void;
+    set src(_url: string) {
+      loads++;
+      this.onerror?.();
+    }
+  }
+  vi.stubGlobal('Image', Tile);
+  try {
+    for (let i = 0; i < 60; i++) await OpenStreetMapTileLoader.getTile(16, 11, 99);
+    expect(loads).toBe(1);
+    OpenStreetMapTileLoader.resetRetries();
+    await OpenStreetMapTileLoader.getTile(16, 11, 99);
+    expect(loads).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+    OpenStreetMapTileLoader.resetRetries();
+  }
+});

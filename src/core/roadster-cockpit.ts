@@ -1,5 +1,6 @@
 import { clamp } from 'es-toolkit';
 
+import { previewAssetReady } from './preview-assets';
 import { driveModeLabel } from './telemetry-style';
 
 import type { TelemetryData } from './sei-decoder';
@@ -91,6 +92,7 @@ let artwork: HTMLImageElement | undefined;
 const getArtwork = () => {
   if (!artwork && typeof Image !== 'undefined') {
     artwork = new Image();
+    artwork.onload = previewAssetReady;
     artwork.src = `${import.meta.env.BASE_URL}models/roadster-cockpit-prototype.webp`;
   }
   return artwork;
