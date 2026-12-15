@@ -47,9 +47,16 @@ const hideLoadProgress = () => {
   setStudio({ loadProgress: null });
 };
 
+let generation = 0;
+const beginLoad = () => {
+  clearTimeout(watchdog);
+  clearTimeout(waitingTimer);
+  return ++generation;
+};
 const startWatchdog = () => {
   clearTimeout(watchdog);
   watchdog = setTimeout(() => {
+    generation++;
     hideLoadProgress();
     toast(i18n.t('toast_load_timeout'));
   }, 120_000);
@@ -69,7 +76,8 @@ export const canUseDirectoryPicker = () => {
   );
 };
 
-export const loadFiles = async (files: ArrayLike<File | ScannedFileItem>) => {
+export const loadFiles = async (files: ArrayLike<File | ScannedFileItem>, id = beginLoad()) => {
+  if (id !== generation) return;
   if (files.length === 0) return;
   resetSession();
   encryptedNotified = false;
@@ -86,6 +94,7 @@ export const loadFiles = async (files: ArrayLike<File | ScannedFileItem>) => {
   const folderGroups = await groupFilesIntoClips(
     files,
     (done, count, clipCount) => {
+      if (id !== generation) return;
       const pct = Math.round((done / count) * 100);
       showLoadProgress('progress_grouping_clips', 'progress_grouping_status', pct, false, {
         0: done,
@@ -94,10 +103,14 @@ export const loadFiles = async (files: ArrayLike<File | ScannedFileItem>) => {
         3: clipCount,
       });
     },
-    notifyEncryptedClips,
+    () => {
+      if (id === generation) notifyEncryptedClips();
+    },
   );
+  if (id !== generation) return;
   setStudio({ folderGroups });
   await yieldToCompositor();
+  if (id !== generation) return;
   hideLoadProgress();
 
   const first = folderGroups[0];
@@ -110,7 +123,7 @@ export const loadFiles = async (files: ArrayLike<File | ScannedFileItem>) => {
   const isRecent = formatFolderGroup(first.folderName, first.clips).type === 'recent';
   if (!isMobileDevice() || folderGroups.length === 1 || isRecent) {
     requestAnimationFrame(() => {
-      selectClip(firstClip).catch(reportError);
+      if (id === generation) selectClip(firstClip).catch(reportError);
     });
   }
 };
@@ -128,7 +141,7 @@ export const cancelPickedFiles = () => {
 };
 
 export const loadPickedFiles = async (files: File[]) => {
-  clearTimeout(waitingTimer);
+  const id = beginLoad();
   if (files.length === 0) {
     hideLoadProgress();
     return;
@@ -139,18 +152,22 @@ export const loadPickedFiles = async (files: File[]) => {
   });
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   try {
-    await loadFiles(files);
+    await loadFiles(files, id);
   } catch (error) {
+    if (id !== generation) return;
     console.error('[App] Failed to load files:', error);
     hideLoadProgress();
   }
 };
 
 export const openDirectoryPicker = async (): Promise<boolean> => {
+  let id = generation;
   try {
     const picker = (window as DirectoryPickerWindow).showDirectoryPicker;
     if (!picker) return false;
     const directory = await picker.call(window);
+    if (id !== generation) return true;
+    id = beginLoad();
     encryptedNotified = false;
     if (/EncryptedClips/i.test(directory.name)) notifyEncryptedClips();
     startWatchdog();
@@ -158,19 +175,24 @@ export const openDirectoryPicker = async (): Promise<boolean> => {
     const items = await scanFileSystemDirectory(
       directory,
       (filesCount, dirsCount) =>
+        id === generation &&
         showLoadProgress('progress_searching_clips', 'progress_found_videos', 0, true, {
           0: filesCount,
           1: dirsCount,
         }),
-      notifyEncryptedClips,
+      () => {
+        if (id === generation) notifyEncryptedClips();
+      },
     );
-    if (items.length > 0) await loadFiles(items);
+    if (id !== generation) return true;
+    if (items.length > 0) await loadFiles(items, id);
     else {
       hideLoadProgress();
       toast(i18n.t('empty_no_clips'));
     }
     return true;
   } catch (error) {
+    if (id !== generation) return true;
     hideLoadProgress();
     if (error instanceof DOMException && error.name === 'AbortError') return true;
     console.warn('showDirectoryPicker failed, falling back to input:', error);
@@ -207,11 +229,13 @@ const readEntry = async (entry: FileSystemEntry, path: string, files: File[]): P
 };
 
 export const loadDroppedItems = async (items: DataTransferItemList) => {
+  const id = beginLoad();
+  hideLoadProgress();
   const dropped = Array.from(items, (item) => item.webkitGetAsEntry() ?? item.getAsFile());
   const files: File[] = [];
   for (const item of dropped) {
     if (item instanceof File) files.push(item);
     else if (item) await readEntry(item, '', files);
   }
-  await loadFiles(files);
+  await loadFiles(files, id);
 };

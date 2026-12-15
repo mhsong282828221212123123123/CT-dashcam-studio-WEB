@@ -8,6 +8,7 @@ import { clampSegmentToMedia } from './clip-timing';
 import { prepareCockpit } from './cockpit';
 import { RESOLUTIONS, type CameraKey } from './constants';
 import { resolveVideoEncoderConfig } from './encoder-config';
+import { seekDecoded, waitForExport } from './export-wait';
 import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
 import { retainFonts } from './mod/package';
@@ -90,41 +91,6 @@ export class WebCodecsExporter {
       keys.push('left_pillar', 'right_pillar');
     }
     return keys;
-  }
-
-  private seekVideoOnce(v: HTMLVideoElement, timeSec: number): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const targetSec = timeSec <= 0 ? 0.001 : timeSec;
-      if (Math.abs(v.currentTime - targetSec) < 0.02 && v.readyState >= 2) {
-        resolve();
-        return;
-      }
-      let settled = false;
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        v.removeEventListener('seeked', onReady);
-        v.removeEventListener('loadeddata', onReady);
-        v.removeEventListener('canplay', onReady);
-        resolve();
-      };
-      const onReady = () => {
-        if (v.readyState >= 2) {
-          finish();
-        }
-      };
-      timer = setTimeout(finish, 800);
-      v.addEventListener('seeked', onReady);
-      v.addEventListener('loadeddata', onReady);
-      v.addEventListener('canplay', onReady);
-      try {
-        v.currentTime = targetSec;
-      } catch {
-        finish();
-      }
-    });
   }
 
   private async warmupSegmentVideos(
@@ -318,7 +284,7 @@ export class WebCodecsExporter {
             } else {
               // Brief play-pause pulse to wake decoder output
               try {
-                await v.play();
+                await waitForExport(v.play(), this.signal!, 1500);
                 await new Promise((r) => setTimeout(r, 60));
                 v.pause();
               } catch {}
@@ -361,7 +327,9 @@ export class WebCodecsExporter {
     if (!masterVideo) return;
 
     // 1. 세그먼트 시작점으로 최초 1회만 정밀 시크
-    await Promise.all(activeVideos.map((v) => this.seekVideoOnce(v, segment.startSec)));
+    await Promise.all(
+      activeVideos.map((v) => seekDecoded(v, segment.startSec || 0.001, config.signal, 800)),
+    );
 
     // 2. 기본 저속 배속 설정 (baseRate = 0.5: 캔버스 합성 및 인코딩이 1프레임 시간 내에 안정적으로 끝나는 속도)
     const baseRate = 0.5;
@@ -372,7 +340,15 @@ export class WebCodecsExporter {
     }
 
     // 3. 모든 활성 비디오 연속 재생 시작 (매 프레임 pause 절대 하지 않고 연속 스트리밍 유지)
-    await Promise.all(activeVideos.map((v) => v.play().catch(() => {})));
+    const resume = () =>
+      waitForExport(
+        Promise.all(activeVideos.map((v) => v.play().catch(() => {}))),
+        config.signal,
+        5000,
+      );
+    await resume();
+    let recovered = false;
+    let lastSeen = -1;
 
     const isOneX = config.exportSpeed === 1.0;
     const stepSec = (1.0 / config.targetFps) * config.exportSpeed;
@@ -381,6 +357,11 @@ export class WebCodecsExporter {
     let lastFrameWallTime = performance.now();
 
     while (!this.isCancelled) {
+      if (masterVideo.ended) {
+        if (masterVideo.currentTime + 0.1 < segment.endSec || lastCapturedMediaTime < 0)
+          throw new Error(i18n.t('error_no_frames'));
+        break;
+      }
       // 브라우저 백그라운드 정책 등으로 일시정지되었을 경우 안전 재개 (백프레셔 상태가 아닐 때)
       if (masterVideo.paused && videoEncoder.encodeQueueSize < MAX_QUEUED_FRAMES) {
         for (const v of activeVideos) {
@@ -393,6 +374,7 @@ export class WebCodecsExporter {
         let settled = false;
         let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
+        let callbackId: number | undefined;
         const onFrame = (_now: number, metadata?: VideoFrameCallbackMetadata) => {
           if (settled) return;
           settled = true;
@@ -403,11 +385,12 @@ export class WebCodecsExporter {
         timeoutId = setTimeout(() => {
           if (settled) return;
           settled = true;
+          if (callbackId !== undefined) masterVideo.cancelVideoFrameCallback?.(callbackId);
           resolve({ mediaTime: masterVideo.currentTime });
         }, 400);
 
         if (typeof masterVideo.requestVideoFrameCallback === 'function') {
-          masterVideo.requestVideoFrameCallback(onFrame);
+          callbackId = masterVideo.requestVideoFrameCallback(onFrame);
         } else {
           setTimeout(() => {
             if (settled) return;
@@ -421,32 +404,26 @@ export class WebCodecsExporter {
 
       const mediaTime = frameMeta.mediaTime;
 
-      // 영상 종료 조건 확인: 비디오가 끝났고 더 이상 새 프레임이 없으면 종료
-      if (masterVideo.ended && mediaTime <= lastCapturedMediaTime) {
-        break;
-      }
-      if (mediaTime >= segment.endSec + 0.1) {
-        break;
-      }
-
-      // 직전 캡처 시간과 동일하면 새 비디오 프레임이 디코딩될 때까지 대기
-      if (mediaTime <= lastCapturedMediaTime) {
+      const valid =
+        mediaTime >= segment.startSec - 0.03 &&
+        masterVideo.readyState >= 2 &&
+        masterVideo.videoWidth > 0;
+      if (!valid || mediaTime <= lastSeen) {
         if (performance.now() - lastFrameWallTime > 5000) {
-          console.warn('[Android Exporter] Video stalled for > 5s, ending segment');
-          break;
+          if (recovered) throw new Error(i18n.t('error_no_frames'));
+          recovered = true;
+          for (const v of activeVideos) v.pause();
+          const restart = Math.max(segment.startSec, lastCapturedMediaTime);
+          await Promise.all(activeVideos.map((v) => seekDecoded(v, restart, config.signal, 900)));
+          await resume();
+          lastFrameWallTime = performance.now();
         }
         continue;
       }
+      lastSeen = mediaTime;
       lastFrameWallTime = performance.now();
-
-      // 세그먼트 시작점 이전 프레임 또는 디코딩 미완료 프레임 무시 (블랙스크린 방지)
-      if (
-        mediaTime < segment.startSec - 0.03 ||
-        masterVideo.readyState < 2 ||
-        masterVideo.videoWidth === 0
-      ) {
-        continue;
-      }
+      if (mediaTime >= segment.endSec + 0.1) break;
+      if (mediaTime <= lastCapturedMediaTime) continue;
 
       // 4. 프레임 캡처 여부 판별:
       // - 1배속: 마스터 비디오에서 새 프레임이 올라올 때마다(> lastCapturedMediaTime + 0.01) 모두 캡처하여 풀다운 저더 0%
@@ -553,6 +530,7 @@ export class WebCodecsExporter {
             }
           }
           await waitForEncoder(videoEncoder, config.signal);
+          lastFrameWallTime = performance.now();
           if (!this.isCancelled) {
             for (const v of activeVideos) {
               v.play().catch(() => {});
@@ -566,6 +544,12 @@ export class WebCodecsExporter {
       }
     }
 
+    if (
+      !this.isCancelled &&
+      (lastCapturedMediaTime < 0 ||
+        (masterVideo.ended && masterVideo.currentTime + 0.1 < segment.endSec))
+    )
+      throw new Error(i18n.t('error_no_frames'));
     // 세그먼트 종료 시 모든 비디오 정지 및 배속 원복
     for (const v of activeVideos) {
       try {
@@ -758,7 +742,6 @@ export class WebCodecsExporter {
           } else {
             // PC & iOS: Fast Step-Seek Mode (Apple VideoToolbox / NVENC at maximum hardware throughput)
             let currentSourceSec = segment.startSec;
-            let isFirstSegmentFrame = true;
 
             while (currentSourceSec < segment.endSec - 1e-9 && !this.isCancelled) {
               if (videoEncoder.encodeQueueSize >= MAX_QUEUED_FRAMES) {
@@ -767,58 +750,16 @@ export class WebCodecsExporter {
               if (encoding.error)
                 throw new Error(i18n.t('error_encoder', { 0: encoding.error.message }));
               config.signal.throwIfAborted();
-              if (isFirstSegmentFrame) {
-                // Frame #0 is already pre-seeked and pixel-verified by warmupSegmentVideos
-                isFirstSegmentFrame = false;
-              } else {
-                // Sync all camera videos to currentSourceSec and ensure frame data is decoded
-                await Promise.all(
-                  videoKeys.map((k) => {
-                    const v = segVideos[k];
-                    if (!v) return Promise.resolve();
-                    return new Promise<void>((resolve) => {
-                      const targetSec = currentSourceSec <= 0 ? 0.01 : currentSourceSec;
-                      if (
-                        Math.abs(v.currentTime - targetSec) < 0.002 &&
-                        v.readyState >= 2 &&
-                        v.videoWidth > 0
-                      ) {
-                        resolve();
-                        return;
-                      }
-
-                      let settled = false;
-                      let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-                      const finish = () => {
-                        if (settled) return;
-                        settled = true;
-                        if (timeoutId) clearTimeout(timeoutId);
-                        v.removeEventListener('seeked', onSeeked);
-                        v.removeEventListener('loadeddata', onSeeked);
-                        v.removeEventListener('canplay', onSeeked);
-                        resolve();
-                      };
-
-                      const onSeeked = () => {
-                        if (v.readyState >= 2) {
-                          finish();
-                        }
-                      };
-                      timeoutId = setTimeout(finish, isMobile ? 800 : 400);
-                      v.addEventListener('seeked', onSeeked);
-                      v.addEventListener('loadeddata', onSeeked);
-                      v.addEventListener('canplay', onSeeked);
-                      try {
-                        v.currentTime =
-                          v.duration > 0 ? Math.min(v.duration, targetSec) : targetSec;
-                      } catch {
-                        finish();
-                      }
-                    });
-                  }),
-                );
-              }
+              await Promise.all(
+                videoKeys.map((k) =>
+                  seekDecoded(
+                    segVideos[k]!,
+                    currentSourceSec || 0.01,
+                    config.signal,
+                    isMobile ? 800 : 400,
+                  ),
+                ),
+              );
 
               const currentFrameIdx = Math.round(currentSourceSec * config.sourceFps);
               const telemetryFrameIdx = decoder
@@ -912,7 +853,8 @@ export class WebCodecsExporter {
 
       config.onProgress(100, config.segments.length, config.segments.length);
 
-      await videoEncoder.flush();
+      await waitForExport(videoEncoder.flush(), config.signal);
+      config.signal.throwIfAborted();
 
       if (encoding.error) {
         throw new Error(i18n.t('error_encoder', { 0: encoding.error.message }));

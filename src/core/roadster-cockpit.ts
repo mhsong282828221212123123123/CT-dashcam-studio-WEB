@@ -97,7 +97,13 @@ const getArtwork = () => {
 };
 
 export const prepareRoadsterCockpit = async () => {
-  await getArtwork()?.decode();
+  const image = getArtwork();
+  try {
+    await image?.decode();
+  } catch (error) {
+    if (artwork === image) artwork = undefined;
+    throw error;
+  }
 };
 
 export const drawRoadsterCockpit = (

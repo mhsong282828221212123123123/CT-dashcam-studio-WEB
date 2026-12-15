@@ -40,6 +40,7 @@ export default defineConfig(({ mode }) => {
           globPatterns: [
             '**/*.{js,css,html,svg,png,ico,webmanifest}',
             'models/formula-*.webp',
+            'models/roadster-cockpit-prototype.webp',
             'models/cockpit-*.webp',
             'models/atomic.ctmod',
             'mod-sdk/v1/*.{zip,ctmod,md}',
