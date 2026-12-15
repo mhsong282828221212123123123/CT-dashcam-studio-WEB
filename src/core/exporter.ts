@@ -1,5 +1,4 @@
 // Ported & adapted from core/exporter.py (ExportWorker) using WebCodecs + mp4-muxer
-import * as Mp4Muxer from 'mp4-muxer';
 
 import { i18n } from '@/i18n';
 
@@ -12,6 +11,7 @@ import { seekDecoded, waitForExport } from './export-wait';
 import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
 import { retainMod } from './mod/package';
+import { createMp4Output } from './mp4-output';
 import { linkPegasusClips } from './overlay-transition';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
@@ -582,21 +582,22 @@ export class WebCodecsExporter {
     exportCanvas.width = targetW;
     exportCanvas.height = targetH;
 
-    // mp4-muxer setup
-    const muxer = new Mp4Muxer.Muxer({
-      target: new Mp4Muxer.ArrayBufferTarget(),
-      video: {
-        codec: 'avc',
-        width: targetW,
-        height: targetH,
-      },
-      fastStart: 'in-memory',
-      firstTimestampBehavior: 'offset',
-    });
+    const frameStepSec = (1.0 / config.targetFps) * config.exportSpeed;
+    let totalSourceSec = config.segments.reduce(
+      (sum, seg) => sum + Math.max(0.01, seg.endSec - seg.startSec),
+      0,
+    );
+    let totalFrames = Math.max(1, Math.ceil(totalSourceSec / frameStepSec));
+
+    // Android at 1x accepts every presented frame spaced over 10 ms apart.
+    const capacity =
+      isAndroid && config.exportSpeed === 1 ? Math.ceil(totalSourceSec * 100) : totalFrames;
+    const output = createMp4Output(targetW, targetH, capacity + config.segments.length * 16);
+    const { muxer } = output;
 
     let videoEncoder: VideoEncoder | null = null;
     let receivedChunkCount = 0;
-    const encoding: { error?: DOMException; decoderConfig?: VideoDecoderConfig } = {};
+    const encoding: { error?: Error; decoderConfig?: VideoDecoderConfig } = {};
     let decoderConfigSent = false;
 
     const releaseMod = retainMod(config.options.mod);
@@ -607,29 +608,34 @@ export class WebCodecsExporter {
       );
       videoEncoder = new VideoEncoder({
         output: (chunk, meta) => {
-          receivedChunkCount++;
+          if (encoding.error || config.signal.aborted) return;
+          try {
+            receivedChunkCount++;
 
-          if (!decoderConfigSent) {
-            const raw = meta?.decoderConfig;
-            const safeDecoderConfig: VideoDecoderConfig = {
-              codec: raw?.codec || encoderConfig.codec,
-              codedWidth: raw?.codedWidth || targetW,
-              codedHeight: raw?.codedHeight || targetH,
-              ...(raw?.description ? { description: raw.description } : {}),
-              colorSpace: {
-                primaries: 'bt709',
-                transfer: 'bt709',
-                matrix: 'bt709',
-                fullRange: false,
-              },
-            };
-            encoding.decoderConfig = safeDecoderConfig;
-            muxer.addVideoChunk(chunk, { decoderConfig: safeDecoderConfig });
-            if (raw?.description || receivedChunkCount >= 3) {
-              decoderConfigSent = true;
+            if (!decoderConfigSent) {
+              const raw = meta?.decoderConfig;
+              const safeDecoderConfig: VideoDecoderConfig = {
+                codec: raw?.codec || encoderConfig.codec,
+                codedWidth: raw?.codedWidth || targetW,
+                codedHeight: raw?.codedHeight || targetH,
+                ...(raw?.description ? { description: raw.description } : {}),
+                colorSpace: {
+                  primaries: 'bt709',
+                  transfer: 'bt709',
+                  matrix: 'bt709',
+                  fullRange: false,
+                },
+              };
+              encoding.decoderConfig = safeDecoderConfig;
+              muxer.addVideoChunk(chunk, { decoderConfig: safeDecoderConfig });
+              if (raw?.description || receivedChunkCount >= 3) {
+                decoderConfigSent = true;
+              }
+            } else {
+              muxer.addVideoChunk(chunk);
             }
-          } else {
-            muxer.addVideoChunk(chunk);
+          } catch (error) {
+            encoding.error = error instanceof Error ? error : new Error(String(error));
           }
         },
         error: (e) => {
@@ -641,13 +647,6 @@ export class WebCodecsExporter {
       videoEncoder.configure(encoderConfig);
 
       config.onProgress(0, 1, config.segments.length);
-
-      const frameStepSec = (1.0 / config.targetFps) * config.exportSpeed;
-      let totalSourceSec = config.segments.reduce(
-        (sum, seg) => sum + Math.max(0.01, seg.endSec - seg.startSec),
-        0,
-      );
-      let totalFrames = Math.max(1, Math.ceil(totalSourceSec / frameStepSec));
 
       let outputFrameCount = 0;
       let cumulativeCompletedSec = 0;
@@ -729,6 +728,8 @@ export class WebCodecsExporter {
               cumulativeCompletedSec,
               segIdx,
               () => {
+                if (encoding.error)
+                  throw new Error(i18n.t('error_encoder', { 0: encoding.error.message }));
                 outputFrameCount++;
               },
               () => outputFrameCount,
@@ -930,12 +931,11 @@ export class WebCodecsExporter {
 
       muxer.finalize();
 
-      const { buffer } = muxer.target;
-      if (!buffer || buffer.byteLength === 0) {
-        throw new Error(i18n.t('error_empty_output'));
-      }
-      return new Blob([buffer], { type: 'video/mp4' });
+      const blob = output.blob();
+      if (!blob.size) throw new Error(i18n.t('error_empty_output'));
+      return blob;
     } finally {
+      output.clear();
       releaseMod();
       exportCanvas.width = 0;
       exportCanvas.height = 0;
