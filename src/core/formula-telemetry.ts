@@ -3,7 +3,7 @@ import { clamp } from 'es-toolkit';
 import { i18n } from '@/i18n';
 
 import {
-  BOOST_THRESHOLDS,
+  redDialFlashOn,
   DIAL_SECTORS,
   DIAL_START_SEC,
   redDialSegments,
@@ -48,7 +48,7 @@ export const drawFormulaTelemetry = (
   options: RenderOptions,
   scale: number,
   blink: boolean,
-  { progress, sweep, openingSec }: { progress: number; sweep: number; openingSec: number },
+  openingSec: number,
 ) => {
   if (!textures) return;
   const [materials, inserts] = textures;
@@ -356,83 +356,13 @@ export const drawFormulaTelemetry = (
       }),
     );
 
-  if (options.speed && progress > 0) {
-    local(960, 916, 0, () => {
-      const lock = ease((openingSec - 0.38) / 0.13) * ease((0.65 - openingSec) / 0.14);
-      const lift = 0.6 + 0.4 * ease(progress) + 0.075 * lock;
-      c.scale(lift, lift);
-      c.beginPath();
-      c.arc(0, 0, 175, -pi / 2 - 0.982, -pi / 2 + 0.982);
-      c.arc(0, 0, 112, -pi / 2 + 0.982, -pi / 2 - 0.982, true);
-      c.closePath();
-      finish(rad(0, 0, 173, '#05080b', '#080a0e', '#0c1014', '#252930'));
-      if (materials.naturalWidth)
-        c.drawImage(materials, 7, 646, 1240, 482, -620 / 3, -219, 1240 / 3, 482 / 3);
-
-      if (sweep > 0 && sweep < 1) {
-        local(0, -18, 0, () => {
-          const travel = ease(sweep / 0.74);
-          const head = 1.09 * travel;
-          const tail = 1.09 * ease((sweep - 0.36) / 0.64);
-          c.globalCompositeOperation = 'lighter';
-          c.globalAlpha = ease(sweep / 0.15) * ease((1 - sweep) / 0.36);
-          c.lineCap = 'round';
-          mirror(() => {
-            const arc = (
-              radius: number,
-              start: number,
-              end: number,
-              paint: Paint,
-              width: number,
-            ) => {
-              c.beginPath();
-              c.arc(0, 0, radius, start - pi / 2, end - pi / 2);
-              finish(null, paint, width);
-            };
-            const radius = 191;
-            const x = radius * Math.sin(head),
-              y = -radius * Math.cos(head);
-            const trail = ramp(
-              c.createLinearGradient(radius * Math.sin(tail), -radius * Math.cos(tail), x, y),
-              ['#ff7e0000', '#ff940080', '#ffda37', '#ffffec'],
-            );
-            glow('#ffa200', 12 * scale, () => arc(radius, tail, head, trail, 4));
-            arc(radius, tail, head, trail, 1.5);
-            arc(radius + 6, tail, head * 0.94 + tail * 0.06, trail, 1);
-            local(x, y, head, () => {
-              c.globalAlpha *= ease((0.91 - sweep) / 0.25);
-              disk(0, 0, 24, rad(0, 0, 24, '#fffbd4', '#ffb50066', '#ff8c0000'));
-              c.scale(1, 0.075);
-              disk(0, 0, 38, rad(0, 0, 38, '#ffffff', '#fff387a0', '#ff960000'));
-            });
-          });
-        });
-      }
-
-      BOOST_THRESHOLDS.forEach((threshold, i) =>
-        local(0, 0, (i - 8) * 0.071, () => {
-          const red = speedZone(threshold) === 2,
-            y = -187;
-          const hue = red ? 8 - (9 * (threshold - 140)) / 60 : 53 - (13 * (threshold - 100)) / 40;
-          const color = (l: number) => 'hsl(' + ((360 + hue) % 360) + ',100%,' + l + '%)';
-          box(-5.36, y - 9.6, 10.72, 19.2, 2.3, '#000103', '#43464a', 0.8);
-          box(-4.3, y - 8.5, 8.6, 17, 1.6, red ? '#45161a' : '#46391c');
-          if (speed < threshold || progress < 0.45) return;
-          c.globalAlpha = ease((progress - 0.45) / 0.4);
-          const led = gy(y - 8.4, y + 8.4, color(70), color(54), color(50), color(39));
-          glow(color(50), 5 * scale, () => box(-4.3, y - 8.4, 8.6, 16.8, 1.6, led));
-          box(-3.7, y - 7.8, 7.4, 2.9, 1, '#ffffff61');
-        }),
-      );
-    });
-  }
   if (options.speed) {
     local(960, 916, 0, () => {
       if (materials.naturalWidth)
         c.drawImage(materials, 624, 18, 600, 611, -136.7, -139.1, 275, 277.7);
       else disk(0, 0, 135, glass);
       disk(0, 0, 119, rad(-28, -70, 192, '#10243822', '#07111b65', '#03081096'));
-      const remaining = redDialSegments(openingSec);
+      const remaining = redDialFlashOn(openingSec) ? DIAL_SECTORS : redDialSegments(openingSec);
       if (remaining > 0) {
         c.save();
         c.globalAlpha = ease((openingSec - DIAL_START_SEC) / 0.11);

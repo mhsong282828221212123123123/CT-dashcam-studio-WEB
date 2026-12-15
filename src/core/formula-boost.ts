@@ -1,18 +1,20 @@
-import { clamp } from 'es-toolkit';
-
 import { createOverlayTransition } from './overlay-transition';
 
 import type { ClipItem } from './clip-scanner';
 import type { RealTeslaSEIDecoder } from './sei-decoder';
 
-export const BOOST_THRESHOLDS = [
-  100, 106, 111, 117, 123, 129, 134, 140, 147, 153, 160, 167, 173, 180, 187, 193, 200,
-];
 export const speedZone = (speed: number) => (speed >= 140 ? 2 : speed >= 100 ? 1 : 0);
 export const DIAL_SECTORS = 32;
 export const DIAL_START_SEC = 0.61;
 const DIAL_FULL_SEC = 0.85;
-const SECONDS_PER_SECTOR = 10;
+const SECONDS_PER_SECTOR = 3;
+const EMPTY_SEC = DIAL_FULL_SEC + DIAL_SECTORS * SECONDS_PER_SECTOR;
+
+// Use the source timeline for both preview and export, including seeks across cuts.
+export const redDialFlashOn = (openingSec: number) => {
+  const elapsed = openingSec - EMPTY_SEC + 1e-7;
+  return elapsed >= 0 && Math.floor(elapsed * 4) % 2 === 0;
+};
 
 // Fractional during the initial fill, then whole segments on the media clock.
 export const redDialSegments = (openingSec: number) => {
@@ -42,13 +44,11 @@ export const boosterMotion = (
   if (!last)
     return {
       progress: !decoder?.sortedKeys.length && speed >= 120 ? 1 : 0,
-      sweep: 0,
       openingSec: 0,
     };
   const elapsed = seconds - last.time;
   return {
     progress: progressAt(last, seconds),
     openingSec: last.opening ? elapsed : 0,
-    sweep: last.opening && elapsed < 0.95 ? clamp((elapsed - 0.15) / 0.8, 0, 1) : 0,
   };
 };

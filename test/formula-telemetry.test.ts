@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BOOST_THRESHOLDS,
+  redDialFlashOn,
   boosterMotion,
   linkBoosterClips,
   redDialSegments,
@@ -99,37 +99,19 @@ describe('Formula instruments', () => {
     expect(boosterProgress(coasting, 0, 1, 110, later)).toBe(0);
   });
 
-  it('sweeps once per opening and never flashes while closing or cruising', () => {
-    const decoder = sample([119, 120, 130, 110, 99, 120]);
-    const at = (time: number) => boosterMotion(decoder, time, 1, 0);
-    expect(at(0.9).sweep).toBe(0);
-    expect(at(1.55).sweep).toBeCloseTo(0.5);
-    expect(at(1.8).progress).toBe(1);
-    expect(at(1.8).sweep).toBeGreaterThan(0);
-    expect(at(2.5).sweep).toBe(0);
-    expect(at(3.5).sweep).toBe(0);
-    expect(at(4.35).sweep).toBe(0);
-    expect(at(5.55).sweep).toBeCloseTo(0.5);
-    expect(at(1.55).sweep).toBeCloseTo(0.5);
-  });
-
-  it('carries the afterglow through a cut without restarting it', () => {
+  it('carries the countdown through cuts without restarting it', () => {
     const a = clip('14-00-00');
     const b = clip('14-01-00');
     const opening = sample([119, 125]);
     opening.setSampleTimes(Float64Array.from([0, 59.3]));
     linkBoosterClips(a, opening, b, 36);
     const next = sample([130]);
-    expect(boosterMotion(next, 0, 36, 130, b).sweep).toBeCloseTo(0.6875);
-    expect(boosterMotion(next, 0.3, 36, 130, b)).toMatchObject({ progress: 1, sweep: 0 });
     expect(boosterMotion(next, 0.3, 36, 130, b).openingSec).toBeCloseTo(1);
     const c = clip('14-02-00');
     linkBoosterClips(b, next, c, 36);
     const continued = boosterMotion(next, 0.4, 36, 130, c);
-    expect(continued).toMatchObject({ progress: 1, sweep: 0 });
-    expect(redDialSegments(continued.openingSec)).toBe(26);
-    expect(redDialSegments(boosterMotion(next, 0.14, 36, 130, c).openingSec)).toBe(27);
-    expect(boosterMotion(undefined, 0, 36, 130).sweep).toBe(0);
+    expect(redDialSegments(continued.openingSec)).toBe(12);
+    expect(redDialSegments(boosterMotion(next, 0.14, 36, 130, c).openingSec)).toBe(13);
   });
   it('times the dial animation from the first opening, cancelling on retraction', () => {
     const decoder = sample([119, 120, 112, 130, 99, 120, 99]);
@@ -141,12 +123,12 @@ describe('Formula instruments', () => {
     expect(at(6.1)).toBe(0);
     expect(at(2.6)).toBeCloseTo(1.6);
   });
-  it('expires one red sector per ten seconds after filling and never wraps', () => {
+  it('expires one red sector per three seconds after filling and never wraps', () => {
     expect(redDialSegments(0)).toBe(0);
     expect(redDialSegments(0.73)).toBeCloseTo(16);
     expect(redDialSegments(0.85)).toBe(32);
     for (let n = 1; n <= 32; n++) {
-      const boundary = 0.85 + n * 10;
+      const boundary = 0.85 + n * 3;
       expect(redDialSegments(boundary - 0.001)).toBe(33 - n);
       expect(redDialSegments(boundary)).toBe(32 - n);
     }
@@ -156,19 +138,38 @@ describe('Formula instruments', () => {
     const decoder = sample([120, 100, 125, 99, 121]);
     decoder.setSampleTimes(Float64Array.from([0, 5, 12, 25, 30]));
     const at = (t: number) => redDialSegments(boosterMotion(decoder, t, 36, 0).openingSec);
-    expect(at(22)).toBe(30);
-    expect(at(11)).toBe(31);
+    expect(at(22)).toBe(25);
+    expect(at(11)).toBe(29);
     expect(at(25)).toBe(0);
     expect(at(31)).toBe(32);
-    expect(at(22)).toBe(30);
+    expect(at(22)).toBe(25);
   });
-  it('fills the 17 LEDs through yellow and red without cycling', () => {
+  it('flashes the whole empty dial twice per second, preserving phase through cuts and seeks', () => {
+    const a = clip('14-00-00');
+    const b = clip('14-01-00');
+    const c = clip('14-02-00');
+    const first = sample([120]);
+    const middle = sample([110]);
+    const last = sample([110, 99, 120]);
+    linkBoosterClips(a, first, b, 1);
+    linkBoosterClips(b, middle, c, 1);
+    const flash = (time: number) =>
+      redDialFlashOn(boosterMotion(middle, time, 1, 110, b).openingSec);
+    expect(redDialFlashOn(0)).toBe(false);
+    expect(flash(36.849)).toBe(false);
+    expect(flash(36.85)).toBe(true);
+    expect(flash(37.1)).toBe(false);
+    expect(flash(37.35)).toBe(true);
+    expect(flash(36.85)).toBe(true);
+    expect(flash(59.99)).toBe(true);
+    const after = (time: number) => redDialFlashOn(boosterMotion(last, time, 1, 110, c).openingSec);
+    expect(after(0)).toBe(true);
+    expect(after(0.1)).toBe(false);
+    expect(after(1)).toBe(false);
+    expect(after(3)).toBe(false);
+  });
+  it('keeps the speed zones on the fixed dial', () => {
     expect([99, 100, 139, 140, 200].map(speedZone)).toEqual([0, 1, 1, 2, 2]);
-    expect(
-      [99, 100, 120, 139, 140, 199, 200].map(
-        (speed) => BOOST_THRESHOLDS.filter((t) => speed >= t).length,
-      ),
-    ).toEqual([0, 1, 4, 7, 8, 16, 17]);
   });
   it('keeps the cockpit fixed regardless of column order and hides the bar with all layers off', () => {
     const options = {

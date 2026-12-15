@@ -840,8 +840,8 @@ export class OverlayRenderer {
         scale,
         Math.floor((frameIdx / fps) * 3.5) % 2 === 0,
         options.speed
-          ? boosterMotion(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip)
-          : { progress: 0, sweep: 0, openingSec: 0 },
+          ? boosterMotion(decoder, currentTimeSec, fps, telemetry.speed_kmh, clip).openingSec
+          : 0,
       );
       return;
     }
