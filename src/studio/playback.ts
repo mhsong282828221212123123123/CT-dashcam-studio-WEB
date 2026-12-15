@@ -12,6 +12,7 @@ import { clampPlaybackSpeed } from '@/core/playback-speed';
 import { onPreviewAsset } from '@/core/preview-assets';
 import { OverlayRenderer } from '@/core/renderer';
 import { BlobFileHandle, DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
+import { smoothSteering } from '@/core/steering-path';
 import { isCockpit, type CockpitStyle } from '@/core/telemetry-style';
 import { isAndroid, isIOS, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
@@ -66,6 +67,7 @@ export const getCanvas = () => canvas;
 
 export const mountVideoPool = (container: HTMLElement | null) => {
   if (!container) return;
+  const callbacks = new Map<HTMLVideoElement, number>();
   for (const key of CAMERA_KEYS) {
     const video = document.createElement('video');
     video.muted = true;
@@ -88,10 +90,18 @@ export const mountVideoPool = (container: HTMLElement | null) => {
     video.addEventListener('error', () => {
       if (video.src) console.warn(`[Video Error] Camera ${key} failed to load:`, video.error);
     });
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      const presented = () => {
+        renderFrame();
+        callbacks.set(video, video.requestVideoFrameCallback(presented));
+      };
+      callbacks.set(video, video.requestVideoFrameCallback(presented));
+    }
     container.append(video);
     videoPool[key] = video;
   }
   return () => {
+    for (const [video, id] of callbacks) video.cancelVideoFrameCallback(id);
     for (const key of CAMERA_KEYS) {
       const video = videoPool[key];
       if (video) releaseVideo(video);
@@ -489,6 +499,31 @@ const syncSecondaryVideos = (master: HTMLVideoElement) => {
   }
 };
 
+// Between presented video frames, still draw changing telemetry and animated themes.
+const hudChanged = (before: number, after: number) => {
+  const { activeClip, options } = getStudio();
+  if (options.mod || options.telemetryStyle === 'formula' || options.telemetryStyle === 'pegasus')
+    return true;
+  const phase = (t: number) => Math.floor(t * 3.5);
+  if (
+    Math.floor(before) !== Math.floor(after) ||
+    phase(before) !== phase(after) ||
+    phase(Math.round(before * SOURCE_FPS) / SOURCE_FPS) !==
+      phase(Math.round(after * SOURCE_FPS) / SOURCE_FPS)
+  )
+    return true;
+  const decoder = activeClip && clipDecoders.get(activeClip.id);
+  if (!decoder?.hasSeiData) return false;
+  if (
+    decoder.getFrameIndexAtTime(before, SOURCE_FPS) !==
+    decoder.getFrameIndexAtTime(after, SOURCE_FPS)
+  )
+    return true;
+  return (
+    options.steering_path &&
+    smoothSteering(decoder, before, SOURCE_FPS, 0) !== smoothSteering(decoder, after, SOURCE_FPS, 0)
+  );
+};
 const tick = () => {
   if (isExporting()) {
     for (const video of getActiveVideos()) if (!video.paused) video.pause();
@@ -513,7 +548,8 @@ const tick = () => {
     const time = master.currentTime;
     if (currentTimeSec !== time) {
       setStudio({ currentTimeSec: time });
-      dirty = true;
+      dirty ||=
+        typeof master.requestVideoFrameCallback !== 'function' || hudChanged(currentTimeSec, time);
     }
     const now = performance.now();
     if (now - lastSyncCheckMs >= 250) {
