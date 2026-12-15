@@ -357,11 +357,7 @@ export class WebCodecsExporter {
     let lastFrameWallTime = performance.now();
 
     while (!this.isCancelled) {
-      if (masterVideo.ended) {
-        if (masterVideo.currentTime + 0.1 < segment.endSec || lastCapturedMediaTime < 0)
-          throw new Error(i18n.t('error_no_frames'));
-        break;
-      }
+      if (masterVideo.ended) break;
       // 브라우저 백그라운드 정책 등으로 일시정지되었을 경우 안전 재개 (백프레셔 상태가 아닐 때)
       if (masterVideo.paused && videoEncoder.encodeQueueSize < MAX_QUEUED_FRAMES) {
         for (const v of activeVideos) {
@@ -386,17 +382,14 @@ export class WebCodecsExporter {
           if (settled) return;
           settled = true;
           if (callbackId !== undefined) masterVideo.cancelVideoFrameCallback?.(callbackId);
-          resolve({ mediaTime: masterVideo.currentTime });
+          // A moving playback clock does not guarantee a new decoded frame.
+          resolve({ mediaTime: Number.NaN });
         }, 400);
 
         if (typeof masterVideo.requestVideoFrameCallback === 'function') {
           callbackId = masterVideo.requestVideoFrameCallback(onFrame);
         } else {
-          setTimeout(() => {
-            if (settled) return;
-            settled = true;
-            resolve({ mediaTime: masterVideo.currentTime });
-          }, 35);
+          setTimeout(() => onFrame(performance.now()), 35);
         }
       });
 
@@ -547,7 +540,7 @@ export class WebCodecsExporter {
     if (
       !this.isCancelled &&
       (lastCapturedMediaTime < 0 ||
-        (masterVideo.ended && masterVideo.currentTime + 0.1 < segment.endSec))
+        lastCapturedMediaTime + Math.max(0.2, stepSec + 0.1) < segment.endSec)
     )
       throw new Error(i18n.t('error_no_frames'));
     // 세그먼트 종료 시 모든 비디오 정지 및 배속 원복
