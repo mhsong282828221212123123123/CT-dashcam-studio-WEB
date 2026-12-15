@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/atoms/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/molecules/dialog';
 import { OptionSelect } from '@/components/molecules/option-select';
-import { packMod, loadMod, retainFonts, type LoadedMod } from '@/core/mod/package';
+import { packMod, loadMod, retainMod, type LoadedMod } from '@/core/mod/package';
 import { OverlayRenderer, DEFAULT_RENDER_OPTIONS, type RenderOptions } from '@/core/renderer';
 import { DEFAULT_TELEMETRY, RealTeslaSEIDecoder } from '@/core/sei-decoder';
 import { listMods, readMod, updateMod, type InstalledMod } from '@/studio/mods';
@@ -52,7 +52,7 @@ const Preview = ({ mod }: { mod: LoadedMod }) => {
     { key: 'accel_pct', label: 'ACC (%)', min: 0, max: 100 },
   ] as const;
   useEffect(() => {
-    const release = retainFonts(mod);
+    const release = retainMod(mod);
     const options = { ...DEFAULT_RENDER_OPTIONS, layout, pillar_pip: false, mod };
     const start = performance.now();
     const tick = () => {
@@ -246,8 +246,13 @@ const ManagerBody = ({ close }: { close: () => void }) => {
     run(async () => {
       if (!candidate) return;
       if (selected && imported && !window.confirm(t('mod_replace') + ' · ' + selected.name)) return;
-      const file = await packMod(candidate);
-      await updateMod(candidate.spec.manifest.id, selected, { ...candidate, file });
+      const release = retainMod(candidate);
+      try {
+        const file = await packMod(candidate);
+        await updateMod(candidate.spec.manifest.id, selected, { ...candidate, file });
+      } finally {
+        release();
+      }
       close();
     });
   const remove = (item: InstalledMod) =>

@@ -93,9 +93,12 @@ export const mountVideoPool = (container: HTMLElement | null) => {
   }
   return () => {
     for (const key of CAMERA_KEYS) {
-      videoPool[key]?.remove();
+      const video = videoPool[key];
+      if (video) releaseVideo(video);
+      video?.remove();
       delete videoPool[key];
     }
+    clearBlobUrls();
   };
 };
 
@@ -247,16 +250,23 @@ export const resetSession = () => {
   syncPillarPip();
 };
 
+const releaseResolvedFiles = (clip: ClipItem) => {
+  for (const key of CAMERA_KEYS) if (clip.camHandles?.[key]) delete clip.cams[key];
+};
 export const selectClip = async (clip: ClipItem) => {
   isSelectingClip = true;
   const seq = ++loadSeq;
   try {
     const previousClip = getStudio().activeClip;
     const previousFile = previousClip?.cams.front;
+    if (previousClip && previousClip !== clip) releaseResolvedFiles(previousClip);
     telemetryAnalysis.cancel();
     setStudio({ activeClip: clip, seiProgress: null });
     await ensureClipFiles(clip);
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq) {
+      if (getStudio().activeClip !== clip) releaseResolvedFiles(clip);
+      return;
+    }
 
     setStudio({ durationSec: clip.durationSec, isPlaying: false, currentTimeSec: 0 });
     syncPillarPip();

@@ -1,9 +1,9 @@
 import { sumBy, uniqBy } from 'es-toolkit';
 import { toast } from 'sonner';
 
-import { getClipFile } from '@/core/clip-scanner';
 import { RESOLUTIONS } from '@/core/constants';
 import { WebCodecsExporter } from '@/core/exporter';
+import { retainMod } from '@/core/mod/package';
 import { i18n } from '@/i18n';
 import { isAndroid, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
@@ -148,13 +148,13 @@ export const startExport = async ({ confirmed = false } = {}) => {
 
   const preventUnload = (event: BeforeUnloadEvent) => event.preventDefault();
   window.addEventListener('beforeunload', preventUnload);
+  const release = retainMod(options.mod);
   let wakeLock: WakeLockSentinel | undefined;
   try {
     wakeLock = await requestWakeLock();
     const blob = await exporter.exportMultiClip({
       segments,
-      getClipDecoder: async (clip) =>
-        getClipDecoder(clip, await getClipFile(clip, 'front'), signal),
+      getClipDecoder: (clip, front) => getClipDecoder(clip, front, signal),
       sourceFps: SOURCE_FPS,
       targetFps: exportFps,
       exportSpeed: speed,
@@ -207,6 +207,7 @@ export const startExport = async ({ confirmed = false } = {}) => {
       duration: 15_000,
     });
   } finally {
+    release();
     exportController = null;
     setStudio({ exportProgress: null });
     window.removeEventListener('beforeunload', preventUnload);

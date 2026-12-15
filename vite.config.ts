@@ -45,6 +45,13 @@ export default defineConfig(({ mode }) => {
             'models/atomic.ctmod',
             'mod-sdk/v1/*.{zip,ctmod,md}',
           ],
+          globIgnores: [
+            'ct-icon-v2*',
+            'ct-favicon-v2.ico',
+            'icon-*.png',
+            'favicon.ico',
+            'apple-touch-icon.png',
+          ],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: basePath.endsWith('/preview/pr-1/')
             ? []

@@ -14,6 +14,18 @@ const buffers = (w: number, h: number) => {
 };
 let cache: ReturnType<typeof buffers> | undefined;
 
+let lastUsed = 0;
+let cleanup: ReturnType<typeof setTimeout> | undefined;
+const releaseIdle = () => {
+  const remaining = 5000 - (performance.now() - lastUsed);
+  if (remaining > 0) {
+    cleanup = setTimeout(releaseIdle, remaining);
+    return;
+  }
+  cache = undefined;
+  cleanup = undefined;
+};
+
 // Stretch each scan line most along the central axes. Sampling a centered
 // subrange keeps the vehicle centered and leaves no gaps at the edges.
 const span = (i: number, count: number, size: number, strength: number) => {
@@ -27,6 +39,8 @@ export const drawCurvedMap = (
   t: TelemetryData,
   strength: number,
 ) => {
+  lastUsed = performance.now();
+  cleanup ??= setTimeout(releaseIdle, 5000);
   const scale = Math.min(1, 640 / width, 400 / height);
   const w = Math.max(1, Math.round(width * scale)),
     h = Math.max(1, Math.round(height * scale));

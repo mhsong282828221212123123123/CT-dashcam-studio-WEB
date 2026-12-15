@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 
-import { loadMod, retainFonts, type LoadedMod } from '@/core/mod/package';
+import { loadMod, disposeUnused, retainMod, type LoadedMod } from '@/core/mod/package';
 import { i18n } from '@/i18n';
 
 import { getStudio, savedStyle, setStudio, writeStorage } from './store';
@@ -43,7 +43,10 @@ const transaction = async <T>(
 export const listMods = () => transaction<InstalledMod[]>('readonly', (store) => store.getAll());
 export const readMod = async (record: InstalledMod) => {
   const mod = await loadMod(record.file);
-  if (mod.spec.manifest.id !== record.id) throw new Error('CTMOD · ID');
+  if (mod.spec.manifest.id !== record.id) {
+    disposeUnused(mod);
+    throw new Error('CTMOD · ID');
+  }
   if (/^#[0-9a-f]{6}$/i.test(record.accent)) mod.accent = record.accent;
   return mod;
 };
@@ -53,7 +56,7 @@ let generation = 0;
 const activate = (mod?: LoadedMod, style?: TelemetryStyle) => {
   generation++;
   release();
-  release = retainFonts(mod);
+  release = retainMod(mod);
   setStudio((state) => ({
     loadingAtomic: false,
     options: { ...state.options, mod, telemetryStyle: style, draggingCol: null },
@@ -64,6 +67,8 @@ const activate = (mod?: LoadedMod, style?: TelemetryStyle) => {
 
 // A later style choice must win even if the package is still decoding.
 const loadAtomic = async () => {
+  const { loadingAtomic, options } = getStudio();
+  if (loadingAtomic || options.telemetryStyle === 'atomic') return;
   const request = ++generation;
   setStudio({ loadingAtomic: true });
   try {
@@ -97,6 +102,7 @@ export const restoreMod = async () => {
     if (!record || generation) return;
     const mod = await readMod(record);
     if (!generation) activate(mod);
+    else disposeUnused(mod);
   } catch {
     /* Keep the last built-in layout if storage or decoding fails. */
   }

@@ -11,7 +11,7 @@ import { resolveVideoEncoderConfig } from './encoder-config';
 import { seekDecoded, waitForExport } from './export-wait';
 import { linkBoosterClips } from './formula-boost';
 import { prepareFormula } from './formula-telemetry';
-import { retainFonts } from './mod/package';
+import { retainMod } from './mod/package';
 import { linkPegasusClips } from './overlay-transition';
 import { OverlayRenderer, type RenderOptions } from './renderer';
 import { prepareRoadsterCockpit } from './roadster-cockpit';
@@ -65,7 +65,7 @@ export interface ExportClipSegment {
 
 export interface MultiClipExportConfig {
   segments: ExportClipSegment[];
-  getClipDecoder: (clip: ClipItem) => Promise<RealTeslaSEIDecoder | null>;
+  getClipDecoder: (clip: ClipItem, front: File | null) => Promise<RealTeslaSEIDecoder | null>;
   sourceFps: number;
   targetFps: number;
   exportSpeed: number;
@@ -606,7 +606,7 @@ export class WebCodecsExporter {
     const encoding: { error?: DOMException; decoderConfig?: VideoDecoderConfig } = {};
     let decoderConfigSent = false;
 
-    const releaseFonts = retainFonts(config.options.mod);
+    const releaseMod = retainMod(config.options.mod);
     try {
       const { encoderConfig } = await resolveVideoEncoderConfig(
         config.resolutionName,
@@ -665,19 +665,24 @@ export class WebCodecsExporter {
         let segment = config.segments[segIdx];
 
         // Prepare video elements for this clip's cameras
-        await ensureClipFiles(segment.clip);
+        const activeCamKeys = this.getActiveCamKeys(config.options);
+        // Resolve directory handles only for this segment. Keep clip identity for motion timelines.
+        const files = await ensureClipFiles(
+          { ...segment.clip, cams: { ...segment.clip.cams } },
+          Array.from(new Set<CameraKey>([...activeCamKeys, 'front'])),
+        );
+        config.signal.throwIfAborted();
         const segVideos: Partial<Record<CameraKey, HTMLVideoElement>> = {};
         const objectUrls: string[] = [];
         try {
-          const activeCamKeys = this.getActiveCamKeys(config.options);
-          const camKeys = (Object.keys(segment.clip.cams) as CameraKey[]).filter((k) =>
+          const camKeys = (Object.keys(files) as CameraKey[]).filter((k) =>
             activeCamKeys.includes(k),
           );
 
           const hiddenContainer = document.getElementById('hidden-video-container');
 
           for (const k of camKeys) {
-            const file = segment.clip.cams[k];
+            const file = files[k];
             if (!file) continue;
             const url = URL.createObjectURL(file);
             objectUrls.push(url);
@@ -714,7 +719,7 @@ export class WebCodecsExporter {
           totalFrames = Math.max(1, Math.ceil(totalSourceSec / frameStepSec));
           segment = actualSegment;
 
-          const decoder = await config.getClipDecoder(segment.clip);
+          const decoder = await config.getClipDecoder(segment.clip, files.front ?? null);
           const videoKeys = Object.keys(segVideos) as CameraKey[];
 
           if (isAndroid) {
@@ -938,7 +943,7 @@ export class WebCodecsExporter {
       }
       return new Blob([buffer], { type: 'video/mp4' });
     } finally {
-      releaseFonts();
+      releaseMod();
       exportCanvas.width = 0;
       exportCanvas.height = 0;
       if (videoEncoder && videoEncoder.state !== 'closed') {

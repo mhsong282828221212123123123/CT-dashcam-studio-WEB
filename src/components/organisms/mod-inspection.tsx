@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { inspectMod, inspectionSamples } from '@/core/mod/inspect';
-import { retainFonts, type LoadedMod } from '@/core/mod/package';
+import { retainMod, type LoadedMod } from '@/core/mod/package';
 import { DEFAULT_RENDER_OPTIONS, OverlayRenderer, type RenderOptions } from '@/core/renderer';
 
 const Asset = ({ image }: { image: ImageBitmap }) => {
@@ -35,7 +35,7 @@ const Sample = ({
   const data = inspectionSamples[index];
   useEffect(() => {
     if (!canvas.current) return;
-    const release = retainFonts(mod);
+    const release = retainMod(mod);
     try {
       OverlayRenderer.render(canvas.current, {}, data, '2026-12-14 12:00:00', 0.1, 2, 20, {
         ...DEFAULT_RENDER_OPTIONS,

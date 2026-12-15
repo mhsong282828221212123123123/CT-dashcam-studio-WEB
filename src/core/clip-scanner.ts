@@ -178,15 +178,15 @@ export const getClipFile = async (clip: ClipItem, camKey: CameraKey): Promise<Fi
 
 export const ensureClipFiles = async (
   clip: ClipItem,
-): Promise<Partial<Record<CameraKey, File>>> => {
-  const keys: CameraKey[] = [
+  keys: readonly CameraKey[] = [
     'front',
     'back',
     'left_repeater',
     'right_repeater',
     'left_pillar',
     'right_pillar',
-  ];
+  ],
+): Promise<Partial<Record<CameraKey, File>>> => {
   await Promise.all(
     keys.map(async (k) => {
       if (!clip.cams[k] && clip.camHandles?.[k]) {

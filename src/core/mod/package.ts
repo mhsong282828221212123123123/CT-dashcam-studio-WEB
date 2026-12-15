@@ -138,15 +138,29 @@ export const loadMod = async (file: File) => {
 };
 export type LoadedMod = Awaited<ReturnType<typeof loadMod>>;
 
-// Preview, playback and export can share a face until the last owner releases it.
+// Settings edits clone the mod but share the same bitmap collection.
+const owners = new WeakMap<LoadedMod['images'], number>();
+export const disposeUnused = (mod: LoadedMod) => {
+  if (!owners.has(mod.images)) for (const image of mod.images.values()) image.close();
+};
 const users = new Map<FontFace, number>();
-export const retainFonts = (mod?: LoadedMod) => {
+export const retainMod = (mod?: LoadedMod) => {
+  if (mod) owners.set(mod.images, (owners.get(mod.images) ?? 0) + 1);
   const faces = mod ? [...mod.faces.values()] : [];
   for (const face of faces) {
     document.fonts.add(face);
     users.set(face, (users.get(face) ?? 0) + 1);
   }
   return () => {
+    if (mod) {
+      const count = (owners.get(mod.images) ?? 1) - 1;
+      if (count) owners.set(mod.images, count);
+      else {
+        owners.delete(mod.images);
+        // React may immediately remount the same preview.
+        queueMicrotask(() => disposeUnused(mod));
+      }
+    }
     for (const face of faces) {
       const count = (users.get(face) ?? 1) - 1;
       if (count) users.set(face, count);
