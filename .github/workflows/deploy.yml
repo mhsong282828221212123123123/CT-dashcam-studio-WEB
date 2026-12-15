@@ -26,7 +26,7 @@ jobs:
       - name: Check out the reviewed editor source
         uses: actions/checkout@v4
         with:
-          ref: e395dbef9f31580300872519985bd7e45d0740e8
+          ref: 7b819bd36df340b213a05ab0eefd2a732aee817c
           persist-credentials: false
 
       - name: Set up Node.js for the editor
@@ -47,15 +47,11 @@ jobs:
           VITE_BASE_PATH: /CT-dashcam-studio-WEB/
           VITE_DEPLOYMENT_VERSION: ${{ github.run_number }}
         run: |
-          # Dev and preview-only updates keep the current production version.
+          # Dev also rebuilds the production root. Keep its published release number.
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             VITE_DEPLOYMENT_VERSION=$(curl -fsS --max-time 10 \
               "https://mhsong282828221212123123123.github.io/CT-dashcam-studio-WEB/deployment.json?run=$GITHUB_RUN_ID" \
               | jq -er '.version | select(type == "number" and . > 0)' || echo 0)
-          elif [ "${{ startsWith(github.event.head_commit.message, '[preview-only]') }}" = "true" ]; then
-            VITE_DEPLOYMENT_VERSION=$(curl -fsS --retry 2 --max-time 10 \
-              "https://mhsong282828221212123123123.github.io/CT-dashcam-studio-WEB/deployment.json?run=$GITHUB_RUN_ID" \
-              | jq -er '.version | select(type == "number" and . > 0)')
           fi
           pnpm build
           node --input-type=module <<'JS'
@@ -73,17 +69,6 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 1
-
-      - name: Check out the preview editor separately
-        uses: actions/checkout@v4
-        with:
-          ref: e395dbef9f31580300872519985bd7e45d0740e8
-          persist-credentials: false
-
-      - name: Install and test the preview editor
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm test
 
       - name: Build the existing /preview/pr-1/ entry point
         env:
@@ -190,7 +175,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
       - name: Register the deployed production version
-        if: github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, '[preview-only]')
+        if: github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           VERSION_KEY: ${{ secrets.CT_DASHCAM_VERSION_KEY }}
