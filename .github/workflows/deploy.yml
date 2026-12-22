@@ -26,7 +26,7 @@ jobs:
       - name: Check out the reviewed editor source
         uses: actions/checkout@v4
         with:
-          ref: 4b16fbf887114c2f23424ffa553645a8ad2a9a1d
+          ref: b987edd302afec6f6d976014da425395f7ff7510
           persist-credentials: false
 
       - name: Set up Node.js for the editor
@@ -77,7 +77,7 @@ jobs:
       - name: Check out the preview editor separately
         uses: actions/checkout@v4
         with:
-          ref: 4b16fbf887114c2f23424ffa553645a8ad2a9a1d
+          ref: b987edd302afec6f6d976014da425395f7ff7510
           persist-credentials: false
 
       - name: Install and test the preview editor
