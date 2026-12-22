@@ -7,7 +7,7 @@ import { Swap } from '@/components/atoms/swap';
 import { formatFolderGroup } from '@/core/clip-scanner';
 import { useLayoutMode } from '@/hooks/use-layout-mode';
 import { normalizeLang } from '@/i18n';
-import { introUrl, NACS_MAP_URL } from '@/lib/links';
+import { introUrl, JUNKBOX_URL } from '@/lib/links';
 import { cn } from '@/lib/utils';
 import { openTutorial } from '@/studio/playback';
 import { formatTimecode } from '@/studio/range';
@@ -69,12 +69,12 @@ export const PlayerHeader = ({ className }: { className?: string }) => {
               <ArrowUpRight className="size-3.5" />
             </Button>
             <a
-              href={NACS_MAP_URL}
+              href={JUNKBOX_URL}
               target="_blank"
               rel="noopener noreferrer"
               className={buttonVariants({ variant: 'tonal', size: compact ? 'xs' : 'sm' })}
             >
-              NACS맵
+              정크박스
               <ArrowUpRight aria-hidden="true" className="size-3.5" />
             </a>
           </div>
