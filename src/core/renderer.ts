@@ -103,6 +103,11 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
   draggingCol: null,
 };
 
+export const exportRenderOptions = (options: RenderOptions): RenderOptions => ({
+  ...options,
+  playbackSpeed: 1,
+});
+
 const adjustPixels = (
   ctx: CanvasRenderingContext2D,
   width: number,

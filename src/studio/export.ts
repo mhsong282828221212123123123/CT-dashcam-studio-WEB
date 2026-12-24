@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { RESOLUTIONS } from '@/core/constants';
 import { WebCodecsExporter } from '@/core/exporter';
 import { retainMod } from '@/core/mod/package';
+import { exportRenderOptions } from '@/core/renderer';
 import { i18n } from '@/i18n';
 import { isAndroid, isIOSOrAndroid, isMobileDevice } from '@/lib/platform';
 
@@ -159,7 +160,7 @@ export const startExport = async ({ confirmed = false } = {}) => {
       targetFps: exportFps,
       exportSpeed: speed,
       resolutionName: resolution,
-      options,
+      options: exportRenderOptions(options),
       signal,
       onProgress: (pct, segment, totalSegments) => {
         const { exportProgress, exportStatus } = getStudio();
