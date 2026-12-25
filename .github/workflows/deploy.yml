@@ -162,7 +162,11 @@ jobs:
           path: site_out/
 
       - name: Preserve public introduction pages and sitemap
-        run: cp -r site_out/classic/{intro,robots.txt,sitemap.xml} site_out/
+        run: |
+          cp -r site_out/classic/{intro,robots.txt,sitemap.xml} site_out/
+          # The pinned production editor still embeds the old GitHub Pages URL.
+          sed -i 's|https://mhsong282828221212123123123.github.io/CT-dashcam-studio-WEB/|https://dashcam.ct-studio.app/|g' site_out/index.html
+          grep -Fq 'rel="canonical" href="https://dashcam.ct-studio.app/"' site_out/index.html
 
       - name: Publish the Search Console verification file at the site root
         run: cp production-source/public/googlee14391913f3c862a.html site_out/
