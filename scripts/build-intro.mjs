@@ -110,7 +110,17 @@ export function renderIntro(lang, { basePath = '/CT-dashcam-studio-WEB/', assets
   const media = mediaUrls(assetRoot, assets);
   const localeLinks = Object.values(INTRO_CONTENT).map(other=>`<a href="${localeRoot}${other.slug}/" lang="${other.lang}" hreflang="${hreflang(other.lang)}"${other.lang===c.lang?' aria-current="page"':''}>${escape(other.name)}</a>`).join('');
   const alternates = Object.values(INTRO_CONTENT).map(other=>`<link rel="alternate" hreflang="${hreflang(other.lang)}" href="${PRODUCTION}intro/${other.slug}/">`).join('\n');
-  const structured = {'@context':'https://schema.org','@type':'WebPage',name:c.seoTitle,description:c.seoDescription,url:canonical,inLanguage:c.lang,about:{'@type':'SoftwareApplication',name:'CT Dashcam Studio',applicationCategory:'MultimediaApplication',operatingSystem:'Web browser, Windows',isAccessibleForFree:true}};
+  const image = `${PRODUCTION}ct-icon-v3-512.png`;
+  const structured = {
+    '@context': 'https://schema.org', '@type': 'WebPage',
+    name: c.seoTitle, description: c.seoDescription, url: canonical, inLanguage: c.lang, image,
+    about: {
+      '@type': 'SoftwareApplication', name: 'CT Dashcam Studio',
+      applicationCategory: 'MultimediaApplication', operatingSystem: 'Web browser, Windows',
+      isAccessibleForFree: true, url: PRODUCTION, image,
+      offers: { '@type': 'Offer', price: 0, priceCurrency: 'KRW' },
+    },
+  };
   const layoutIds = ['front-focus', 'quad', 'single'];
   const camPills = [
     ['front', 'FRONT'],
@@ -125,7 +135,10 @@ export function renderIntro(lang, { basePath = '/CT-dashcam-studio-WEB/', assets
 <title>${escape(c.seoTitle)}</title><meta name="description" content="${escape(c.seoDescription)}">
 <link rel="canonical" href="${canonical}">${alternates}<link rel="alternate" hreflang="x-default" href="${PRODUCTION}intro/en/">
 <meta name="robots" content="${isDev||hub?'noindex,follow':'index,follow'}">
-<meta property="og:type" content="website"><meta property="og:title" content="${escape(c.seoTitle)}"><meta property="og:description" content="${escape(c.seoDescription)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${PRODUCTION}ct-icon-v3-512.png">
+<meta property="og:type" content="website"><meta property="og:title" content="${escape(c.seoTitle)}"><meta property="og:description" content="${escape(c.seoDescription)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${image}">
+<meta property="og:site_name" content="CT Dashcam Studio"><meta property="og:image:alt" content="CT Dashcam Studio">
+<meta name="twitter:title" content="${escape(c.seoTitle)}"><meta name="twitter:description" content="${escape(c.seoDescription)}">
+<meta name="twitter:image" content="${image}"><meta name="twitter:image:alt" content="CT Dashcam Studio">
 <meta name="twitter:card" content="summary"><meta name="theme-color" content="#0b0d11">
 <link rel="icon" href="${appRoot}ct-favicon-v3.ico">
 <link rel="stylesheet" href="${assetRoot}${assets.style||'intro.css'}">

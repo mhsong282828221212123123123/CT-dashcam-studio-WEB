@@ -20,6 +20,9 @@ describe('indexable multilingual introduction pages',()=>{
     const data=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
     expect(data.url).toBe(`${PRODUCTION}intro/${c.slug}/`);
     expect(data.inLanguage).toBe(c.lang);
+    expect(data.description).toBe(c.seoDescription);
+    expect(data.about.url).toBe(PRODUCTION);
+    expect(html).toContain(`<meta name="twitter:image" content="${data.image}">`);
     expect(data.about.isAccessibleForFree).toBe(true);
   });
   it('uses requested kr/jp URLs with standard ko/ja language codes',()=>{
