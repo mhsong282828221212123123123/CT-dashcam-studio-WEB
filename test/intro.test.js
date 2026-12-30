@@ -46,20 +46,23 @@ describe('indexable multilingual introduction pages',()=>{
     expect(html).toContain(`rel="canonical" href="${PRODUCTION}intro/kr/"`);
     expect(html).not.toMatch(/rel="(?:canonical|alternate)"[^>]*href="[^"]*\/dev\//);
   });
-  it('includes only the eight production introductions in the sitemap',()=>{
+  it('includes the editor and eight production introductions in the sitemap',()=>{
     const xml=renderSitemap();
-    expect(xml.match(/<loc>/g)).toHaveLength(8);
-    expect(xml).not.toContain(`<loc>${PRODUCTION}</loc>`);
+    expect(xml.match(/<loc>/g)).toHaveLength(9);
+    expect(xml).toContain(`<loc>${PRODUCTION}</loc>`);
     for(const c of Object.values(INTRO_CONTENT))expect(xml).toContain(`<loc>${PRODUCTION}intro/${c.slug}/</loc>`);
     expect(xml).not.toContain('/dev/');
   });
-  it('gives every sitemap URL the same eight reciprocal alternatives and verified English default',()=>{
+  it('gives every introduction the same eight reciprocal alternatives and verified English default',()=>{
     const xml=renderSitemap();
     expect(xml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
     expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
     const entries=xml.match(/<url>[\s\S]*?<\/url>/g);
-    expect(entries).toHaveLength(8);
-    for(const entry of entries) {
+    expect(entries).toHaveLength(9);
+    const editor = entries.find(entry => entry.includes(`<loc>${PRODUCTION}</loc>`));
+    expect(editor).toBeDefined();
+    expect(editor).not.toContain('hreflang');
+    for(const entry of entries.filter(item => item !== editor)) {
       expect(entry.match(/<xhtml:link /g)).toHaveLength(9);
       for(const [code,slug] of Object.entries(expectedVariants)) {
         expect(entry).toContain(`hreflang="${code}" href="${PRODUCTION}intro/${slug}/"`);

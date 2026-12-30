@@ -161,9 +161,13 @@ jobs:
           name: production-editor
           path: site_out/
 
-      - name: Preserve public introduction pages and sitemap
+      - name: Publish introductions, legal resources and sitemap
         run: |
-          cp -r site_out/classic/{intro,robots.txt,sitemap.xml} site_out/
+          cp -r site_out/classic/{intro,legal,robots.txt,sitemap.xml} site_out/
+          for file in index.html privacy.html license.html third-party.html privacy.css palettes.css consent.js license.txt; do
+            test -s "site_out/legal/$file" || { echo "::error::Missing legal/$file"; exit 1; }
+          done
+          diff -qr site_out/classic/legal site_out/legal
           node production-source/scripts/sync-editor-seo.mjs site_out/index.html
           grep -Fq 'rel="canonical" href="https://dashcam.ct-studio.app/"' site_out/index.html
 
@@ -175,6 +179,13 @@ jobs:
         with:
           name: pr-1-preview
           path: site_out/preview/pr-1/
+
+      - name: Keep non-production editors out of search
+        run: |
+          for page in site_out/dev/index.html site_out/preview/pr-1/index.html; do
+            sed -i -E 's@<link rel="canonical"[^>]*>@@g; s@<meta name="robots"[^>]*>@@g; s@</head>@<meta name="robots" content="noindex,follow"></head>@' "$page"
+            grep -Fq 'name="robots" content="noindex,follow"' "$page"
+          done
 
       - name: Upload all four sites as one Pages artifact
         uses: actions/upload-pages-artifact@v3

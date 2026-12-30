@@ -186,7 +186,7 @@ export function renderIntro(lang, { basePath = '/CT-dashcam-studio-WEB/', assets
 export function renderSitemap() {
   const variants = Object.values(INTRO_CONTENT);
   const alternatives = variants.map(other => `    <xhtml:link rel="alternate" hreflang="${hreflang(other.lang)}" href="${PRODUCTION}intro/${other.slug}/"/>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${variants.map(c => `  <url>\n    <loc>${PRODUCTION}intro/${c.slug}/</loc>\n${alternatives}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${PRODUCTION}intro/en/"/>\n  </url>`).join('\n')}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n  <url>\n    <loc>${PRODUCTION}</loc>\n  </url>\n${variants.map(c => `  <url>\n    <loc>${PRODUCTION}intro/${c.slug}/</loc>\n${alternatives}\n    <xhtml:link rel="alternate" hreflang="x-default" href="${PRODUCTION}intro/en/"/>\n  </url>`).join('\n')}\n</urlset>\n`;
 }
 
 export function buildIntro({ basePath = process.env.VITE_BASE_PATH || '/CT-dashcam-studio-WEB/', outputDir = path.join(repo,'public','intro') } = {}) {
