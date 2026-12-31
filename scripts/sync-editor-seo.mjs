@@ -23,5 +23,5 @@ const manifestPath = join(dirname(editorPath),'manifest.webmanifest');
 const manifest = JSON.parse(readFileSync(manifestPath,'utf8'));
 manifest.icons = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url),'utf8')).icons;
 writeFileSync(manifestPath,JSON.stringify(manifest,null,2)+'\n');
-const updateLinks = s=>s.replace('href="./ct-icon-v3-180.png"','sizes="180x180" href="./apple-touch-icon.png?v=81"').replace(/href="\.\/(manifest.webmanifest|ct-icon-v3-32.png|ct-favicon-v3.ico)"/g,'href="./$1?v=81"');
+const updateLinks = s=>s.replace('href="./ct-icon-v3-180.png"','sizes="180x180" href="./apple-touch-icon.png?v=82"').replace(/href="\.\/(manifest.webmanifest|ct-icon-v3-32.png|ct-favicon-v3.ico)"/g,'href="./$1?v=82"');
 writeFileSync(editorPath,updateLinks(readFileSync(editorPath,'utf8')));
